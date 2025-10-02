@@ -1,0 +1,59 @@
+# Arquivo .gitignore para o projeto LeadPym
+
+# --- Python / Backend ---
+
+# 1. Ambiente Virtual
+# A pasta do ambiente virtual nunca deve ser enviada. Ela é específica de cada máquina.
+venv/
+*.venv
+env/
+
+# 2. Arquivos compilados do Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# 3. Arquivos de configuração de IDEs e Editores
+.vscode/
+.idea/
+*.swp
+
+# 4. Arquivos de dependências (gerados pelo pip)
+pip-freeze.txt
+requirements.txt # (Se gerado automaticamente, às vezes é melhor não ignorar)
+
+# 5. Pasta de arquivos temporários que criamos para o upload
+backend/temp/
+
+# 6. Arquivos de ambiente (para guardar senhas e chaves de API no futuro)
+.env
+.env.*
+
+# --- Node.js / Frontend (React + Vite) ---
+
+# 1. Dependências
+# A pasta node_modules é gigantesca e pode ser recriada com 'npm install'
+node_modules/
+
+# 2. Pasta de build (resultado final do projeto para produção)
+dist/
+.vite/
+
+# 3. Logs de erro e debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# 4. Arquivos de ambiente do Vite
+.env.local
+.env.*.local
+
+# --- Arquivos de Sistema Operacional ---
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db

@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 // O componente recebe uma função 'onUploadSuccess' do seu "pai" (App.jsx)
 function UploadComponent({ onUploadSuccess }) {
   const [selectedFile, setSelectedFile] = useState(null);
+  const [planilhaTipo, setPlanilhaTipo] = useState('bb_pf'); // Valor inicial
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -22,6 +23,7 @@ function UploadComponent({ onUploadSuccess }) {
     // FormData é a forma padrão de enviar arquivos em requisições web
     const formData = new FormData();
     formData.append('extrato', selectedFile);
+    formData.append('tipo_planilha', planilhaTipo);
 
     try {
       // A MÁGICA ACONTECE AQUI: A chamada para o seu backend Flask!
@@ -47,13 +49,15 @@ function UploadComponent({ onUploadSuccess }) {
   return (
     <div className="card">
       <h1>Análise Financeira LeadPym</h1>
-      <p>Envie seu extrato em formato .xlsx para uma análise instantânea.</p>
+      <p>Selecione o tipo e envie seu extrato para uma análise instantânea.</p>
       
-      <select name="banco">
+      {/* O select agora tem um valor e uma função onChange */}
+      <select value={planilhaTipo} onChange={(e) => setPlanilhaTipo(e.target.value)}>
         <option value="bb_pf">Banco do Brasil (PF)</option>
+        <option value="sorveteria">Minha Sorveteria (Personalizado)</option>
       </select>
       
-      <input type="file" onChange={handleFileChange} accept=".xlsx" />
+      <input type="file" onChange={handleFileChange} accept=".xlsx,.csv" />
       
       <button onClick={handleUpload} disabled={isLoading}>
         {isLoading ? 'Analisando...' : 'Analisar Agora'}

@@ -109,8 +109,7 @@ def upload_extrato_detetive():
 if __name__ == '__main__':
     app.run(debug=True)'''
 
-
-# app.py - VERSÃO FUNCIONAL FINAL
+'''
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import pandas as pd
@@ -158,6 +157,56 @@ def upload_extrato():
             os.remove(caminho_temporario)
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run(debug=True)'''
 
+# app.py - VERSÃO QUE RETORNA AVISOS
+from flask import Flask, request, jsonify
+from flask_cors import CORS
+import pandas as pd
+import os
+
+from parsers import parse_extrato_banco_do_brasil_pf, parse_extrato_sorveteria
+from o_script_universal import analisar_fluxo_de_caixa
+
+app = Flask(__name__)
+CORS(app)
+
+@app.route('/upload', methods=['POST'])
+def upload_extrato():
+    # ... (código de recebimento do arquivo continua o mesmo) ...
+    if 'extrato' not in request.files: #... (código omitido para brevidade)
+        return jsonify({"erro": "Nenhum arquivo enviado"}), 400
+    arquivo = request.files['extrato']
+    tipo_planilha = request.form.get('tipo_planilha')
     
+    if arquivo.filename == '':
+        return jsonify({"erro": "Nome de arquivo vazio"}), 400
+    caminho_temporario = os.path.join("temp", arquivo.filename)
+    os.makedirs("temp", exist_ok=True)
+    arquivo.save(caminho_temporario)
+    
+    try:
+        df_limpo, avisos = None, []
+        # AGORA RECEBEMOS DOIS VALORES DO PARSER
+        if tipo_planilha == 'bb_pf':
+            df_limpo, avisos = parse_extrato_banco_do_brasil_pf(caminho_temporario)
+        elif tipo_planilha == 'sorveteria':
+            df_limpo, avisos = parse_extrato_sorveteria(caminho_temporario)
+        else:
+            avisos = ["Erro: Tipo de planilha desconhecido."]
+        
+        resultado_analise = None
+        if df_limpo is not None and not df_limpo.empty:
+            resultado_analise = analisar_fluxo_de_caixa(df_limpo)
+        
+        return jsonify({ "analise": resultado_analise, "avisos": avisos })
+
+    except Exception as e:
+        print(f"ERRO NO BACKEND: {e}")
+        return jsonify({"erro": f"Falha no processamento do backend: {str(e)}"}), 500
+    finally:
+        if os.path.exists(caminho_temporario):
+            os.remove(caminho_temporario)
+
+if __name__ == '__main__':
+    app.run(debug=True)   
