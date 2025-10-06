@@ -119,11 +119,9 @@ def parse_extrato_banco_do_brasil_pf(caminho_do_arquivo):
 def parse_extrato_sorveteria(caminho_do_arquivo):
     avisos = []
     try:
-        # 1. Lê a planilha. O cabeçalho está na primeira linha (header=0).
         df_banco = pd.read_excel(caminho_do_arquivo, header=0)
-        df_banco.columns = df_banco.columns.str.lower().str.strip() # Padroniza colunas
+        df_banco.columns = df_banco.columns.str.lower().str.strip()
 
-        # Renomeia 'tipo de lançamento' para um nome mais fácil de usar
         if 'tipo de lançamento' in df_banco.columns:
             df_banco = df_banco.rename(columns={'tipo de lançamento': 'tipo_lancamento'})
 
@@ -137,25 +135,24 @@ def parse_extrato_sorveteria(caminho_do_arquivo):
     except Exception as e:
         return None, [f"Erro Crítico ao ler a planilha: {e}"]
 
-    # 2. Lógica de Valor para este formato específico
-    # Os valores já estão em formato numérico, mas as despesas precisam ser negativadas.
+    # Lógica de Valor
     def ajustar_valor_sorveteria(row):
         valor = pd.to_numeric(row['valor'], errors='coerce')
-        if pd.isna(valor):
-            return None
-        if 'despesa' in str(row['tipo_lancamento']).lower():
-            return -abs(valor) # Garante que a despesa seja negativa
-        return abs(valor) # Garante que a receita seja positiva
+        if pd.isna(valor): return None
+        if 'despesa' in str(row['tipo_lancamento']).lower(): return -abs(valor)
+        return abs(valor)
 
     df_banco['valor_corrigido'] = df_banco.apply(ajustar_valor_sorveteria, axis=1)
-    df_banco = df_banco.dropna(subset=['valor_corrigido']) # Remove linhas onde o valor falhou
+    df_banco = df_banco.dropna(subset=['valor_corrigido'])
 
-    # 3. Mapeamento
+    # --- A PONTE CONSERTADA ESTÁ AQUI ---
+    # Em vez de criar uma coluna 'Descrição', vamos passar as colunas originais
+    # que o nosso extrator de entidades precisa.
     df_limpo = pd.DataFrame()
     df_limpo['Data'] = pd.to_datetime(df_banco['data'], errors='coerce')
-    df_limpo['Descrição'] = df_banco['lançamento']
+    df_limpo['lançamento'] = df_banco['lançamento'] # Passando a coluna 'lançamento'
+    df_limpo['detalhes'] = df_banco.get('detalhes', None) # Passando a coluna 'detalhes'
     df_limpo['Valor'] = df_banco['valor_corrigido']
-    # Se a planilha tiver a coluna 'categoria', nós a usamos. Senão, fica vazia.
     df_limpo['Categoria'] = df_banco.get('categoria', None) 
     df_limpo['Produto/Serviço Associado'] = df_banco.get('produto/serviço associado', None)
     
