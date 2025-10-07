@@ -1,60 +1,3 @@
-'''import pandas as pd
-
-# MUDANÇA: Renomeamos a função para ser mais específica
-def parse_extrato_banco_do_brasil_pf(caminho_do_arquivo):
-    """
-    Lê uma planilha Excel (.xlsx) de extrato do Banco do Brasil PF e a transforma
-    em um DataFrame padronizado para o sistema LeadPym.
-    """
-    try:
-        # MUDANÇA AQUI: Trocamos read_csv por read_excel
-        df_banco = pd.read_excel(caminho_do_arquivo)
-    except Exception as e:
-        print(f"Erro ao ler a planilha Excel: {e}")
-        print("Verifique se o arquivo está na pasta correta e não está corrompido.")
-        return None
-
-    # --- 1. Mapeamento e Limpeza das Colunas ---
-    
-    df_limpo = pd.DataFrame()
-    df_limpo['Data'] = df_banco['Data']
-    df_limpo['Descrição'] = df_banco['Lançamento'] + ' - ' + df_banco['Detalhes'].fillna('')
-    
-    # --- 2. A Lógica do Valor ---
-    
-    df_banco['Valor'] = df_banco['Valor'].astype(str).str.replace('.', '', regex=False).str.replace(',', '.', regex=False)
-    df_banco['Valor'] = pd.to_numeric(df_banco['Valor'])
-    
-    def ajustar_valor(row):
-        # Assumindo que 'D' = Débito e 'C' = Crédito
-        if row['Tipo Lançamento'].upper() == 'D':
-            return -row['Valor']
-        return row['Valor']
-
-    df_limpo['Valor'] = df_banco.apply(ajustar_valor, axis=1)
-    
-    # --- 3. Criação das Colunas Faltantes ---
-    df_limpo['Categoria'] = None
-    df_limpo['Produto/Serviço Associado'] = None
-    
-    print(">>> Parser de Planilha (.xlsx) executado com sucesso!")
-    return df_limpo
-
-# --- Bloco de Execução Principal (Para Testar o Parser) ---
-if __name__ == "__main__":
-    
-    # MUDANÇA: Agora apontamos para um arquivo .xlsx
-    caminho_para_o_extrato = 'extrato_exemplo.xlsx'
-    
-    # MUDANÇA: Chamamos a nova função
-    df_processado = parse_extrato_banco_do_brasil_pf(caminho_para_o_extrato)
-    
-    if df_processado is not None:
-        print("\nResultado da Limpeza da Planilha:")
-        print(df_processado)
-        
-'''
-
 # parsers.py - VERSÃO COM RELATÓRIO DE ERROS E CASE-INSENSITIVE
 import pandas as pd
 
@@ -81,10 +24,10 @@ def parse_extrato_banco_do_brasil_pf(caminho_do_arquivo):
     total_linhas_inicial = len(df_banco)
     
     # Validação de Datas
-    linhas_com_data_invalida = df_banco[pd.to_datetime(df_banco['data'], format='%d/%m/%Y', errors='coerce').isna()]
+    linhas_com_data_invalida = df_banco[pd.to_datetime(df_banco['data'], errors='coerce', dayfirst=True).isna()]
     for index in linhas_com_data_invalida.index:
         avisos.append(f"Linha {index + 2}: Data '{df_banco.loc[index, 'data']}' é inválida e foi ignorada.")
-    df_banco['data'] = pd.to_datetime(df_banco['data'], format='%d/%m/%Y', errors='coerce')
+    df_limpo['Data'] = pd.to_datetime(df_banco['data'], errors='coerce', dayfirst=True)
     df_banco = df_banco.dropna(subset=['data'])
 
     # Limpeza de linhas de 'Saldo'
