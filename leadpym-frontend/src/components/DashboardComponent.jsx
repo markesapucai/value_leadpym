@@ -71,15 +71,25 @@ function DashboardComponent({ data, onReset }) {
   };
 
   return (
-    <div className="card" style={{minWidth: '800px'}}>
+    <div className="card" style={{ minWidth: '800px', maxWidth: '1200px', width: '100%' }}>
+      <div style={{ width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', flexDirection: 'column', marginBottom: '5%'}}>
+        <img src="/logo.png" alt="Leadpym Logo" style={{ height: '100px'}} />
+        <h2 style={{margin: '0', color: 'var(--cor-texto-claro)', fontWeight: '300', fontSize: '1.2rem'}}>Inteligência Financeira para o seu Negócio</h2>
+      </div>
       {avisos && avisos.length > 0 && (
-         <div style={{ textAlign: 'left', background: '#f8f9fa', border: '1px solid #dee2e6', padding: '1rem', borderRadius: '8px', marginBottom: '2rem' }}>
-           <h4>Relatório de Importação:</h4>
-           <ul style={{ maxHeight: '100px', overflowY: 'auto' }}>
-             {avisos.map((aviso, index) => (<li key={index}>{aviso}</li>))}
-           </ul>
-         </div>
-      )}
+        <div style={{ 
+          textAlign: 'left', 
+          padding: '1.5rem', 
+          marginBottom: '2rem',
+          width: '100%',
+          boxSizing: 'border-box'
+        }}>
+      <h4 style={{marginTop: 0, color: 'var(--cor-primaria-verde)'}}>Relatório de Importação:</h4>
+      <ul style={{ maxHeight: '100px', overflowY: 'auto', paddingLeft: '20px', color: 'var(--cor-texto-claro)' }}>
+       {avisos.map((aviso, index) => (<li key={index}>{aviso}</li>))}
+     </ul>
+   </div>
+)}
 
       {!analise ? (
         <div><h2>Falha na Análise</h2><p>Não foi possível gerar o dashboard.</p></div>
@@ -93,27 +103,29 @@ function DashboardComponent({ data, onReset }) {
           )}
         
           <h2>Dashboard de Análise</h2>
-          <div style={{ display: 'flex', justifyContent: 'space-around', margin: '2rem 0' }}>
-            <div><h3>Receita Total</h3><p style={{ color: 'green', fontSize: '1.5rem' }}>{formatarMoeda(analise.kpis.receitaTotal)}</p></div>
-            <div><h3>Despesa Total</h3><p style={{ color: 'red', fontSize: '1.5rem' }}>{formatarMoeda(analise.kpis.despesaTotal)}</p></div>
-            <div><h3>Lucro Líquido</h3><p style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{formatarMoeda(analise.kpis.lucroLiquido)}</p></div>
+          <div style={{ display: 'flex', justifyContent: 'space-around', margin: '1rem 0' }}>
+            <div className="dashboard-section-white"><h3 style={{ color: 'var(--cor-primaria-verde)', fontSize: '1.5rem' }}>Receita Total</h3><p style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{formatarMoeda(analise.kpis.receitaTotal)}</p></div>
+            <div className="dashboard-section-white"><h3 style={{ color: '#d4231dff', fontSize: '1.5rem' }}>Despesa Total</h3><p style={{  fontSize: '1.5rem', fontWeight: 'bold' }}>{formatarMoeda(analise.kpis.despesaTotal)}</p></div>
+            <div className="dashboard-section-white"><h3 style={{ color: '#1a173dff', fontSize: '1.5rem', fontWeight: 'bold' }}>Lucro Líquido</h3><p style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{formatarMoeda(analise.kpis.lucroLiquido)}</p></div>
           </div>
           <hr />
 
-          <div style={{ textAlign: 'left', width: '100%', marginBottom: '2rem' }}>
+          <div className="dashboard-section-black" style={{ textAlign: 'left', width: '100%', marginBottom: '2rem' }}>
             <h3>Visão Geral do Fluxo de Caixa Diário</h3>
             <LineChartComponent data={analise.fluxoCaixaDiario} />
           </div>
           <hr />
           
           <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'left', width: '100%' }}>
-            <div style={{width: '48%'}}><h3>Ranking de Despesas (Categoria)</h3><HorizontalBarChart data={analise.rankingDespesas} nameKey="name" dataKey="valor" fillColor="#d9534f"/></div>
-            <div style={{width: '48%'}}><h3>Top 5 Fornecedores</h3><HorizontalBarChart data={analise.topFornecedores} nameKey="name" dataKey="valor" fillColor="#f0ad4e"/></div>
+            <div className="dashboard-section-black" style={{width: '48%'}}><h3>Ranking de Despesas (Categoria)</h3><HorizontalBarChart data={analise.rankingDespesas} nameKey="name" dataKey="valor" fillColor="#d9534f"/></div>
+            <div></div>
+            <div className="dashboard-section-black" style={{width: '48%'}}><h3>Top 5 Fornecedores</h3><HorizontalBarChart data={analise.topFornecedores} nameKey="name" dataKey="valor" fillColor="#f0ad4e"/></div>
           </div>
           <hr />
-          <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'left' }}>
-            <div><h3>Lucratividade por Produto</h3><ul>{renderRankingList(analise.lucratividadePorProduto)}</ul></div>
-            <div><h3>Top 5 Clientes</h3><ul>{renderRankingList(analise.topClientes)}</ul></div>
+          <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'left', width: '100%' }}>
+            <div className="dashboard-section-black" style={{width: '48%'}}><h3>Lucratividade por Produto</h3><ul>{renderRankingList(analise.lucratividadePorProduto)}</ul></div>
+            <div></div>
+            <div className="dashboard-section-black" style={{width: '48%'}}><h3>Top 5 Clientes</h3><ul>{renderRankingList(analise.topClientes)}</ul></div>
           </div>
           <hr />
           <div style={{ textAlign: 'left', marginTop: '2rem' }}>
@@ -126,7 +138,7 @@ function DashboardComponent({ data, onReset }) {
           {analise.transacoesNaoCategorizadas && analise.transacoesNaoCategorizadas.length > 0 && (
             <>
               <hr />
-              <div style={{ textAlign: 'left', marginTop: '2rem' }}>
+              <div className="dashboard-section-black"style={{ textAlign: 'left', marginTop: '2rem' }}>
                 <h3>Ensine o LeadPym (Transações para Categorizar)</h3>
                 <p>Categorize as entidades abaixo e o sistema aprenderá para as próximas importações.</p>
                 <div style={{ maxHeight: '300px', overflowY: 'auto', border: '1px solid #ddd', borderRadius: '8px' }}>

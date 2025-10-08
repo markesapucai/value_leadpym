@@ -47,9 +47,11 @@ function UploadComponent({ onUploadSuccess }) {
   };
 
   return (
-    <div className="card">
-      <h1>Análise Financeira LeadPym</h1>
-      <p>Selecione o tipo e envie seu extrato para uma análise instantânea.</p>
+    <div className="card" style={{minWidth: '500px', textAlign: 'center'}}>
+      <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
+      <img src="/logo.png" alt="Leadpym Logo" style={{ height: '60px', marginBottom: '0.5rem' }} />
+      <h2 style={{margin: '0', color: 'var(--cor-texto-claro)', fontWeight: '300', fontSize: '1.2rem'}}>Inteligência Financeira para o seu Negócio</h2>
+    </div>
       
       {/* O select agora tem um valor e uma função onChange */}
       <select value={planilhaTipo} onChange={(e) => setPlanilhaTipo(e.target.value)}>

@@ -16,7 +16,7 @@ function App() {
   }
 
   return (
-    <div>
+    <div className="app-container">
       {/* Se não houver dados, mostre a tela de upload. Se houver, mostre o dashboard. */}
       {!dashboardData ? (
         <UploadComponent onUploadSuccess={handleUploadSuccess} />

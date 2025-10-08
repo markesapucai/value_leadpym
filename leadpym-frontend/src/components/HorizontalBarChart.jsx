@@ -30,16 +30,16 @@ const HorizontalBarChart = ({ data, dataKey, nameKey, fillColor }) => {
         <BarChart
           layout="vertical"
           data={reversedData}
-          margin={{ top: 5, right: 30, left: 50, bottom: 5 }}
+          margin={{ top: 5, right: 30, left: 5, bottom: 5 }}
         >
           {/* MUDANÇA: Agora mostramos as linhas de grade verticais */}
-          <CartesianGrid strokeDasharray="3 3" vertical={true} horizontal={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke="rgba(255, 255, 255, 0.2)" vertical={true} horizontal={false} />
           
           {/* MUDANÇA: O Eixo X agora está visível e formatado */}
           <XAxis 
             type="number" 
             tickFormatter={formatarTickEixoX} 
-            tick={{ fontSize: 10 }}
+            tick={{ fill: 'var(--cor-texto-claro)', fontSize: 12 }}
             axisLine={false}
           />
 
@@ -47,7 +47,7 @@ const HorizontalBarChart = ({ data, dataKey, nameKey, fillColor }) => {
             type="category" 
             dataKey={nameKey} 
             width={120} 
-            tick={{ fontSize: 12 }} 
+            tick={{ fill: 'var(--cor-texto-claro)', fontSize: 12 }} 
             axisLine={false} 
             tickLine={false}
           />

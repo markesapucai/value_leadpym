@@ -63,6 +63,11 @@ def parse_extrato_sorveteria(caminho_do_arquivo):
     avisos = []
     try:
         df_banco = pd.read_excel(caminho_do_arquivo, header=0)
+        total_linhas_inicial = len(df_banco)
+
+        if df_banco.empty:
+            return None, ["Erro Crítico: A planilha enviada está completamente vazia."]
+
         df_banco.columns = df_banco.columns.str.lower().str.strip()
 
         if 'tipo de lançamento' in df_banco.columns:
@@ -73,33 +78,50 @@ def parse_extrato_sorveteria(caminho_do_arquivo):
             if coluna not in df_banco.columns:
                 return None, [f"Erro Crítico: A coluna obrigatória '{coluna}' não foi encontrada."]
         
-        total_linhas_inicial = len(df_banco)
-
     except Exception as e:
         return None, [f"Erro Crítico ao ler a planilha: {e}"]
 
-    # Lógica de Valor
-    def ajustar_valor_sorveteria(row):
-        valor = pd.to_numeric(row['valor'], errors='coerce')
-        if pd.isna(valor): return None
-        if 'despesa' in str(row['tipo_lancamento']).lower(): return -abs(valor)
-        return abs(valor)
+    linhas_validas = []
+    for index, row in df_banco.iterrows():
+        linha_num = index + 2
+        
+        data = pd.to_datetime(row['data'], errors='coerce', dayfirst=True)
+        if pd.isna(data):
+            avisos.append(f"Aviso: Linha {linha_num} ignorada - Formato de data inválido ('{row['data']}').")
+            continue
 
-    df_banco['valor_corrigido'] = df_banco.apply(ajustar_valor_sorveteria, axis=1)
-    df_banco = df_banco.dropna(subset=['valor_corrigido'])
+        try:
+            valor_numerico = float(row['valor'])
+            tipo_lancamento_str = str(row['tipo_lancamento']).lower()
 
-    # --- A PONTE CONSERTADA ESTÁ AQUI ---
-    # Em vez de criar uma coluna 'Descrição', vamos passar as colunas originais
-    # que o nosso extrator de entidades precisa.
-    df_limpo = pd.DataFrame()
-    df_limpo['Data'] = pd.to_datetime(df_banco['data'], errors='coerce')
-    df_limpo['lançamento'] = df_banco['lançamento'] # Passando a coluna 'lançamento'
-    df_limpo['detalhes'] = df_banco.get('detalhes', None) # Passando a coluna 'detalhes'
-    df_limpo['Valor'] = df_banco['valor_corrigido']
-    df_limpo['Categoria'] = df_banco.get('categoria', None) 
-    df_limpo['Produto/Serviço Associado'] = df_banco.get('produto/serviço associado', None)
+            # --- LÓGICA CORRIGIDA AQUI ---
+            if 'despesa' in tipo_lancamento_str:
+                valor_final = -abs(valor_numerico) # Força a ser negativo
+            elif 'receita' in tipo_lancamento_str:
+                valor_final = abs(valor_numerico)  # Força a ser positivo
+            else:
+                avisos.append(f"Aviso: Linha {linha_num} ignorada - Tipo de lançamento desconhecido ('{row['tipo_lancamento']}').")
+                continue # Pula para a próxima linha
+
+        except (ValueError, TypeError):
+            avisos.append(f"Aviso: Linha {linha_num} ignorada - Valor não numérico ('{row['valor']}').")
+            continue
+
+        linha_processada = {
+            'Data': data,
+            'lançamento': row['lançamento'],
+            'detalhes': row.get('detalhes'),
+            'Valor': valor_final,
+            'Categoria': row.get('categoria'),
+            'Produto/Serviço Associado': row.get('produto/serviço associado')
+        }
+        linhas_validas.append(linha_processada)
+
+    if not linhas_validas:
+        avisos.insert(0, "Nenhuma transação válida foi encontrada após a limpeza completa.")
+        return None, avisos
+
+    df_limpo = pd.DataFrame(linhas_validas)
     
-    df_limpo = df_limpo.dropna(subset=['Data'])
-
-    avisos.insert(0, f"Processamento concluído. {len(df_limpo)} de {total_linhas_inicial} transações foram importadas.")
+    avisos.insert(0, f"Processamento concluído. {len(df_limpo)} de {total_linhas_inicial} transações foram importadas com sucesso.")
     return df_limpo, avisos
