@@ -1,5 +1,6 @@
 # parsers.py - VERSÃO COM RELATÓRIO DE ERROS E CASE-INSENSITIVE
 import pandas as pd
+import numpy as np
 
 def parse_extrato_banco_do_brasil_pf(caminho_do_arquivo):
     avisos = [] # Lista para guardar os problemas encontrados
@@ -116,6 +117,95 @@ def parse_extrato_sorveteria(caminho_do_arquivo):
             'Produto/Serviço Associado': row.get('produto/serviço associado')
         }
         linhas_validas.append(linha_processada)
+
+    if not linhas_validas:
+        avisos.insert(0, "Nenhuma transação válida foi encontrada após a limpeza completa.")
+        return None, avisos
+
+    df_limpo = pd.DataFrame(linhas_validas)
+    
+    avisos.insert(0, f"Processamento concluído. {len(df_limpo)} de {total_linhas_inicial} transações foram importadas com sucesso.")
+    return df_limpo, avisos
+
+def parse_universal_extrato(caminho_do_arquivo: str, mapeamento_colunas: dict) -> tuple:
+    """
+    Usa um mapeamento de colunas fornecido pela IA para processar qualquer extrato.
+    Retorna um DataFrame limpo e uma lista de avisos.
+    """
+    avisos = []
+    try:
+        df_banco = pd.read_excel(caminho_do_arquivo, header=0)
+        total_linhas_inicial = len(df_banco)
+
+        if df_banco.empty:
+            return None, ["Erro Crítico: A planilha enviada está completamente vazia."]
+
+        # Validação: Verificar se as colunas que a IA mapeou realmente existem na planilha
+        colunas_mapeadas = list(mapeamento_colunas.values())
+        if any(isinstance(i, list) for i in colunas_mapeadas): # Lida com o caso de ['Débito', 'Crédito']
+            colunas_mapeadas_flat = []
+            for item in colunas_mapeadas:
+                if isinstance(item, list):
+                    colunas_mapeadas_flat.extend(item)
+                else:
+                    colunas_mapeadas_flat.append(item)
+            colunas_mapeadas = colunas_mapeadas_flat
+        
+        for coluna_necessaria in colunas_mapeadas:
+            if coluna_necessaria not in df_banco.columns:
+                return None, [f"Erro Crítico: A IA identificou a coluna '{coluna_necessaria}', mas ela não foi encontrada na planilha."]
+
+    except Exception as e:
+        return None, [f"Erro Crítico ao ler a planilha: {e}"]
+
+    linhas_validas = []
+    for index, row in df_banco.iterrows():
+        linha_num = index + 2
+        
+        try:
+            # --- Tradução usando o mapa da IA ---
+            data_str = row[mapeamento_colunas['data']]
+            descricao_str = row[mapeamento_colunas['descricao']]
+
+            # Lógica inteligente para o valor, baseada na resposta da IA
+            if mapeamento_colunas.get('tipo_valor') == 'separado':
+                col_debito, col_credito = mapeamento_colunas['valor']
+                valor_debito = pd.to_numeric(row[col_debito], errors='coerce')
+                valor_credito = pd.to_numeric(row[col_credito], errors='coerce')
+                
+                if pd.notna(valor_debito) and valor_debito != 0:
+                    valor_final = -abs(valor_debito)
+                elif pd.notna(valor_credito) and valor_credito != 0:
+                    valor_final = abs(valor_credito)
+                else:
+                    valor_final = 0 # ou pode ser None para descartar a linha
+            else:
+                valor_final = pd.to_numeric(row[mapeamento_colunas['valor']], errors='coerce')
+
+            data = pd.to_datetime(data_str, errors='coerce', dayfirst=True)
+
+            # --- Validação dos dados traduzidos ---
+            if pd.isna(data):
+                avisos.append(f"Aviso: Linha {linha_num} ignorada - Data inválida ('{data_str}').")
+                continue
+            if pd.isna(valor_final):
+                avisos.append(f"Aviso: Linha {linha_num} ignorada - Valor inválido.")
+                continue
+
+            # Se tudo estiver ok, adiciona à lista de linhas válidas
+            linha_processada = {
+                'Data': data,
+                'lançamento': descricao_str, # Usando a descrição como o 'lançamento' principal
+                'detalhes': descricao_str, # Opcional, podemos pedir pra IA no futuro
+                'Valor': valor_final,
+                'Categoria': None, # Categoria virá da análise posterior
+                'Produto/Serviço Associado': None
+            }
+            linhas_validas.append(linha_processada)
+
+        except Exception as e:
+            avisos.append(f"Aviso: Linha {linha_num} ignorada devido a um erro inesperado: {e}")
+            continue
 
     if not linhas_validas:
         avisos.insert(0, "Nenhuma transação válida foi encontrada após a limpeza completa.")

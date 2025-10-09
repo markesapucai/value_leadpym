@@ -57,3 +57,5 @@ pnpm-debug.log*
 
 # Windows
 Thumbs.db
+
+__pycache__/

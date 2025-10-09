@@ -105,7 +105,7 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0):
         saldo_diario_df['data'] = pd.to_datetime(saldo_diario_df['data']).dt.strftime('%d/%m')
         fluxo_caixa_diario_data = saldo_diario_df.to_dict('records')
 
-    transacoes_nao_categorizadas = transacoes_df[transacoes_df['Categoria'].isnull()]
+    transacoes_nao_categorizadas = transacoes_df[transacoes_df['Categoria'].isnull()].drop_duplicates(subset=['Entidade'])
 
     dashboard_data = {
         "kpis": { "receitaTotal": round(float(receita_total), 2), "despesaTotal": round(float(abs(despesa_total)), 2), "lucroLiquido": round(float(lucro_liquido), 2) },

@@ -4,10 +4,13 @@ import pandas as pd
 import os
 import json
 import traceback
+from ai_handler import get_column_mapping_from_ai
+from parsers import parse_universal_extrato
+from dotenv import load_dotenv
 
-
-from parsers import parse_extrato_banco_do_brasil_pf, parse_extrato_sorveteria
 from o_script_universal import analisar_fluxo_de_caixa
+
+load_dotenv()
 
 app = Flask(__name__)
 CORS(app)
@@ -17,11 +20,10 @@ def upload_extrato():
     if 'extrato' not in request.files:
         return jsonify({"erro": "Nenhum arquivo enviado"}), 400
     arquivo = request.files['extrato']
-    tipo_planilha = request.form.get('tipo_planilha')
+    # Não precisamos mais do 'tipo_planilha', a IA vai descobrir!
     saldo_inicial_str = request.form.get('saldo_inicial', '0')
     
     try:
-        # Permite vírgula como separador decimal
         saldo_inicial = float(saldo_inicial_str.replace(',', '.'))
     except ValueError:
         saldo_inicial = 0.0
@@ -34,18 +36,36 @@ def upload_extrato():
     arquivo.save(caminho_temporario)
     
     try:
-        df_limpo, avisos = None, []
-        if tipo_planilha == 'sorveteria':
-            df_limpo, avisos = parse_extrato_sorveteria(caminho_temporario)
-        else:
-            # Mantemos a opção do BB, mas o foco é na sorveteria
-            df_limpo, avisos = parse_extrato_banco_do_brasil_pf(caminho_temporario)
+        # --- ETAPA 1: A "ESPIADA" NA PLANILHA ---
+        # Lemos apenas as 10 primeiras linhas para ter uma amostra
+        df_amostra = pd.read_excel(caminho_temporario, nrows=10)
+        amostra_csv = df_amostra.to_csv(index=False)
 
+        # --- ETAPA 2: PERGUNTAR À IA ---
+        print("Enviando amostra para a IA para obter o mapeamento...")
+        mapeamento_colunas = get_column_mapping_from_ai(amostra_csv)
+
+        # Verificação de erro da IA
+        if "erro" in mapeamento_colunas:
+            return jsonify({"erro": f"A IA falhou em analisar a planilha: {mapeamento_colunas['erro']}"}), 500
+        print(f"IA retornou o mapeamento: {mapeamento_colunas}")
+
+        # --- ETAPA 3: USAR O PARSER UNIVERSAL ---
+        # Agora processamos o arquivo inteiro usando o mapa da IA
+        df_limpo, avisos = parse_universal_extrato(caminho_temporario, mapeamento_colunas)
+        
         resultado_analise = None
         if df_limpo is not None and not df_limpo.empty:
+            # A análise principal continua a mesma!
             resultado_analise = analisar_fluxo_de_caixa(df_limpo, saldo_inicial)
         
-        return jsonify({ "analise": resultado_analise, "avisos": avisos })
+        # Juntamos os avisos do parser com qualquer outra informação
+        resposta_final = { "analise": resultado_analise, "avisos": avisos }
+        
+        # Adiciona o mapeamento da IA nos avisos para debug (opcional, mas útil)
+        resposta_final["avisos"].insert(0, f"IA identificou o layout: {mapeamento_colunas}")
+        
+        return jsonify(resposta_final)
 
     except Exception:
         tb_str = traceback.format_exc()
@@ -54,6 +74,7 @@ def upload_extrato():
     finally:
         if os.path.exists(caminho_temporario):
             os.remove(caminho_temporario)
+
 
 @app.route('/salvar-regras', methods=['POST'])
 def salvar_regras():

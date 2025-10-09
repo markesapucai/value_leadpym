@@ -5,6 +5,7 @@ function UploadComponent({ onUploadSuccess }) {
   const [selectedFile, setSelectedFile] = useState(null);
   const [planilhaTipo, setPlanilhaTipo] = useState('bb_pf'); // Valor inicial
   const [isLoading, setIsLoading] = useState(false);
+  const [saldoInicial, setSaldoInicial] = useState('0');
   const [error, setError] = useState('');
 
   const handleFileChange = (event) => {
@@ -24,6 +25,7 @@ function UploadComponent({ onUploadSuccess }) {
     const formData = new FormData();
     formData.append('extrato', selectedFile);
     formData.append('tipo_planilha', planilhaTipo);
+    formData.append('saldo_inicial', saldoInicial);
 
     try {
       // A MÁGICA ACONTECE AQUI: A chamada para o seu backend Flask!
@@ -47,25 +49,120 @@ function UploadComponent({ onUploadSuccess }) {
   };
 
   return (
-    <div className="card" style={{minWidth: '500px', textAlign: 'center'}}>
-      <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-      <img src="/logo.png" alt="Leadpym Logo" style={{ height: '60px', marginBottom: '0.5rem' }} />
-      <h2 style={{margin: '0', color: 'var(--cor-texto-claro)', fontWeight: '300', fontSize: '1.2rem'}}>Inteligência Financeira para o seu Negócio</h2>
-    </div>
+    <div 
+      className="card" 
+      style={{
+        minWidth: '500px', 
+        maxWidth: '600px', // Limitando a largura do card para melhor visual
+        textAlign: 'center',
+        display: 'flex', 
+        flexDirection: 'column', 
+        alignItems: 'center', // Centraliza itens horizontalmente
+        padding: '2rem' // Mais padding interno para o card
+      }}
+    >
       
-      {/* O select agora tem um valor e uma função onChange */}
-      <select value={planilhaTipo} onChange={(e) => setPlanilhaTipo(e.target.value)}>
-        <option value="bb_pf">Banco do Brasil (PF)</option>
-        <option value="sorveteria">Minha Sorveteria (Personalizado)</option>
-      </select>
-      
-      <input type="file" onChange={handleFileChange} accept=".xlsx,.csv" />
-      
-      <button onClick={handleUpload} disabled={isLoading}>
-        {isLoading ? 'Analisando...' : 'Analisar Agora'}
-      </button>
+      {/* Logo e Slogan: Espaçamento e Fonte Ajustados */}
+      <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
+        <img src="/logo.png" alt="Leadpym Logo" style={{ height: '60px', marginBottom: '0.8rem' }} />
+        <h2 style={{margin: '0', color: 'var(--cor-texto-claro)', fontWeight: '300', fontSize: '1rem'}}>
+          Inteligência Financeira para o seu Negócio
+        </h2>
+      </div>
 
-      {error && <p style={{ color: 'red' }}>{error}</p>}
+      {/* Conteúdo Principal do Formulário: Centralizado e com Espaçamento Consistente */}
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.5rem', width: '80%' }}>
+        
+        {/* Tipo de Planilha (Select) */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+          <label htmlFor="tipoPlanilha" style={{color: 'var(--cor-texto-claro)', fontSize: '1.1rem', whiteSpace: 'nowrap'}}>Tipo de Planilha:</label>
+          <select 
+            id="tipoPlanilha" 
+            value={planilhaTipo} 
+            onChange={(e) => setPlanilhaTipo(e.target.value)}
+            style={{
+              padding: '0.6rem 1rem',
+              borderRadius: '8px',
+              border: '1px solid var(--cor-borda)',
+              backgroundColor: 'rgba(255, 255, 255, 0.1)',
+              color: 'var(--cor-texto-claro)',
+              fontSize: '1.1rem', // Padronizado com o label
+              width: 'auto' // Largura automática para o select
+            }}
+          >
+            <option value="bb_pf">Banco do Brasil (PF)</option>
+            <option value="sorveteria">Minha Sorveteria (Personalizado)</option>
+          </select>
+        </div>
+
+        {/* Saldo Inicial (Input) */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+          <label htmlFor="saldoInicial" style={{color: 'var(--cor-texto-claro)', fontSize: '1.1rem', whiteSpace: 'nowrap'}}>Saldo Inicial (R$):</label>
+          <input
+            id="saldoInicial"
+            type="text" 
+            value={saldoInicial}
+            onChange={(e) => setSaldoInicial(e.target.value)}
+            placeholder="Ex: 1500,50"
+            style={{
+              padding: '0.6rem 1rem',
+              borderRadius: '8px',
+              border: '1px solid var(--cor-borda)',
+              backgroundColor: 'rgba(255, 255, 255, 0.1)',
+              color: 'var(--cor-texto-claro)',
+              fontSize: '1.1rem', // Padronizado com o label
+              textAlign: 'right', // Alinha o texto à direita
+              width: '120px' // Largura fixa para o input de número
+            }}
+          />
+        </div>
+
+        {/* Botão de Escolher Arquivo Estilizado */}
+        <input 
+          type="file" 
+          id="file-upload" 
+          onChange={handleFileChange} 
+          accept=".xlsx,.csv"
+          style={{ display: 'none' }} // Esconde o input feio com estilo inline
+        />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%', marginBottom: '0.5rem' }}>
+          <label 
+            htmlFor="file-upload" 
+            style={{
+              borderRadius: '8px',
+              border: '1px solid var(--cor-primaria-verde)',
+              padding: '0.6em 1.2em',
+              fontSize: '1em',
+              fontWeight: '500',
+              fontFamily: 'inherit',
+              backgroundColor: 'transparent',
+              color: 'var(--cor-primaria-verde)',
+              cursor: 'pointer',
+              transition: 'all 0.25s',
+              display: 'inline-block',
+              whiteSpace: 'nowrap' // Evita que o texto quebre
+            }}
+          >
+            Escolher Arquivo
+          </label>
+          <span style={{ fontSize: '0.9em', color: 'var(--cor-texto-claro)', flex: 1, textAlign: 'left' }}>
+            {selectedFile ? selectedFile.name : 'Nenhum arquivo escolhido'}
+          </span>
+        </div>
+        
+        {/* Botão Analisar Agora: Centralizado e com largura total */}
+        <button 
+          onClick={handleUpload} 
+          disabled={isLoading} 
+          style={{width: '100%', padding: '0.8em 1.2em', fontSize: '1.1rem', marginTop: '1rem'}}
+        >
+          {isLoading ? 'Analisando...' : 'Analisar Agora'}
+        </button>
+
+        {/* Mensagens de Erro */}
+        {error && <p style={{ color: '#FF5733', fontSize: '0.9rem', marginTop: '1rem' }}>{error}</p>}
+
+      </div>
     </div>
   );
 }
