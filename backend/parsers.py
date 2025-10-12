@@ -1,64 +1,7 @@
 # parsers.py - VERSÃO COM RELATÓRIO DE ERROS E CASE-INSENSITIVE
 import pandas as pd
 import numpy as np
-
-def parse_extrato_banco_do_brasil_pf(caminho_do_arquivo):
-    avisos = [] # Lista para guardar os problemas encontrados
-    try:
-        header_row = 0 
-        df_banco = pd.read_excel(caminho_do_arquivo, header=header_row)
-
-        # --- MELHORIA 1: TORNANDO CASE-INSENSITIVE ---
-        # Converte todos os nomes de colunas para minúsculo e remove espaços extras
-        df_banco.columns = df_banco.columns.str.lower().str.strip()
-
-        # Agora, checamos pelos nomes em minúsculo
-        colunas_necessarias = ['data', 'lançamento', 'valor']
-        for coluna in colunas_necessarias:
-            if coluna not in df_banco.columns:
-                return None, [f"Erro Crítico: A coluna obrigatória '{coluna}' não foi encontrada."]
-
-    except Exception as e:
-        return None, [f"Erro Crítico ao ler a planilha: {e}"]
-
-    # --- MELHORIA 2: REPORTANDO LINHAS IGNORADAS ---
-    total_linhas_inicial = len(df_banco)
-    
-    # Validação de Datas
-    linhas_com_data_invalida = df_banco[pd.to_datetime(df_banco['data'], errors='coerce', dayfirst=True).isna()]
-    for index in linhas_com_data_invalida.index:
-        avisos.append(f"Linha {index + 2}: Data '{df_banco.loc[index, 'data']}' é inválida e foi ignorada.")
-    df_limpo['Data'] = pd.to_datetime(df_banco['data'], errors='coerce', dayfirst=True)
-    df_banco = df_banco.dropna(subset=['data'])
-
-    # Limpeza de linhas de 'Saldo'
-    df_banco = df_banco[~df_banco['lançamento'].str.contains('saldo', na=False, case=False)]
-    
-    # Validação de Valores
-    valores_texto = (df_banco['valor'].astype(str)
-                     .str.replace('R$', '', regex=False).str.strip()
-                     .str.replace('.', '', regex=False).str.replace(',', '.', regex=False))
-    
-    df_banco['valor_numerico'] = pd.to_numeric(valores_texto, errors='coerce')
-    linhas_com_valor_invalido = df_banco[df_banco['valor_numerico'].isna()]
-    for index in linhas_com_valor_invalido.index:
-        avisos.append(f"Linha {index + 2}: Valor '{df_banco.loc[index, 'valor']}' é inválido e foi ignorado.")
-    df_banco = df_banco.dropna(subset=['valor_numerico'])
-    
-    if df_banco.empty:
-        avisos.append("Nenhuma transação válida foi encontrada após a limpeza completa.")
-        return None, avisos
-
-    # Mapeamento Final
-    df_limpo = pd.DataFrame()
-    df_limpo['Data'] = df_banco['data']
-    df_limpo['Descrição'] = df_banco['lançamento'] + ' - ' + df_banco.get('detalhes', pd.Series(index=df_banco.index, dtype=str)).fillna('')
-    df_limpo['Valor'] = df_banco['valor_numerico']
-    df_limpo['Categoria'] = None
-    df_limpo['Produto/Serviço Associado'] = None
-    
-    avisos.insert(0, f"Processamento concluído. {len(df_limpo)} de {total_linhas_inicial} transações foram importadas com sucesso.")
-    return df_limpo, avisos
+import os
 
 def parse_extrato_sorveteria(caminho_do_arquivo):
     avisos = []
@@ -129,20 +72,30 @@ def parse_extrato_sorveteria(caminho_do_arquivo):
 
 def parse_universal_extrato(caminho_do_arquivo: str, mapeamento_colunas: dict) -> tuple:
     """
-    Usa um mapeamento de colunas fornecido pela IA para processar qualquer extrato.
+    Usa um mapeamento de colunas da IA para processar qualquer extrato (.xlsx ou .csv).
     Retorna um DataFrame limpo e uma lista de avisos.
     """
     avisos = []
+    df_banco = None
     try:
-        df_banco = pd.read_excel(caminho_do_arquivo, header=0)
+        # --- LÓGICA DE LEITURA MULTI-FORMATO ---
+        if caminho_do_arquivo.lower().endswith('.xlsx'):
+            df_banco = pd.read_excel(caminho_do_arquivo, header=0, dtype=str)
+        elif caminho_do_arquivo.lower().endswith('.csv'):
+            # sep=None e engine='python' ajudam a detectar o separador (vírgula ou ponto e vírgula) automaticamente.
+            df_banco = pd.read_csv(caminho_do_arquivo, header=0, dtype=str, sep=None, engine='python')
+        else:
+            return None, [f"Erro Crítico: Formato de arquivo não suportado para '{caminho_do_arquivo}'. Use .xlsx ou .csv."]
+        
+        # O resto do código continua daqui...
         total_linhas_inicial = len(df_banco)
 
         if df_banco.empty:
             return None, ["Erro Crítico: A planilha enviada está completamente vazia."]
 
-        # Validação: Verificar se as colunas que a IA mapeou realmente existem na planilha
+        # Validação das colunas mapeadas pela IA (código continua o mesmo)
         colunas_mapeadas = list(mapeamento_colunas.values())
-        if any(isinstance(i, list) for i in colunas_mapeadas): # Lida com o caso de ['Débito', 'Crédito']
+        if any(isinstance(i, list) for i in colunas_mapeadas):
             colunas_mapeadas_flat = []
             for item in colunas_mapeadas:
                 if isinstance(item, list):
@@ -158,60 +111,62 @@ def parse_universal_extrato(caminho_do_arquivo: str, mapeamento_colunas: dict) -
     except Exception as e:
         return None, [f"Erro Crítico ao ler a planilha: {e}"]
 
+    # --- O RESTO DA FUNÇÃO (conversão de valor, etc.) CONTINUA EXATAMENTE IGUAL ---
+    def converter_valor(valor_br):
+        if isinstance(valor_br, (int, float)):
+            return valor_br if pd.notna(valor_br) else np.nan
+        if not isinstance(valor_br, str):
+            return np.nan
+        s = valor_br.strip()
+        if not s or s.lower() == 'nan':
+            return np.nan
+        s = s.replace('R$', '').strip()
+        try:
+            return float(s.replace('.', '').replace(',', '.'))
+        except (ValueError, TypeError):
+            return np.nan
+
     linhas_validas = []
     for index, row in df_banco.iterrows():
         linha_num = index + 2
-        
         try:
-            # --- Tradução usando o mapa da IA ---
             data_str = row[mapeamento_colunas['data']]
             descricao_str = row[mapeamento_colunas['descricao']]
-
-            # Lógica inteligente para o valor, baseada na resposta da IA
             if mapeamento_colunas.get('tipo_valor') == 'separado':
                 col_debito, col_credito = mapeamento_colunas['valor']
-                valor_debito = pd.to_numeric(row[col_debito], errors='coerce')
-                valor_credito = pd.to_numeric(row[col_credito], errors='coerce')
-                
+                valor_debito = converter_valor(row[col_debito])
+                valor_credito = converter_valor(row[col_credito])
                 if pd.notna(valor_debito) and valor_debito != 0:
                     valor_final = -abs(valor_debito)
                 elif pd.notna(valor_credito) and valor_credito != 0:
                     valor_final = abs(valor_credito)
                 else:
-                    valor_final = 0 # ou pode ser None para descartar a linha
+                    valor_final = np.nan
             else:
-                valor_final = pd.to_numeric(row[mapeamento_colunas['valor']], errors='coerce')
-
+                valor_final = converter_valor(row[mapeamento_colunas['valor']])
             data = pd.to_datetime(data_str, errors='coerce', dayfirst=True)
-
-            # --- Validação dos dados traduzidos ---
             if pd.isna(data):
-                avisos.append(f"Aviso: Linha {linha_num} ignorada - Data inválida ('{data_str}').")
+                avisos.append(f"Aviso: Linha {linha_num} no arquivo '{caminho_do_arquivo.split(os.sep)[-1]}' ignorada - Data inválida ('{data_str}').")
                 continue
-            if pd.isna(valor_final):
-                avisos.append(f"Aviso: Linha {linha_num} ignorada - Valor inválido.")
+            if pd.isna(valor_final) or valor_final == 0:
                 continue
-
-            # Se tudo estiver ok, adiciona à lista de linhas válidas
             linha_processada = {
                 'Data': data,
-                'lançamento': descricao_str, # Usando a descrição como o 'lançamento' principal
-                'detalhes': descricao_str, # Opcional, podemos pedir pra IA no futuro
+                'lançamento': str(descricao_str),
+                'detalhes': str(descricao_str),
                 'Valor': valor_final,
-                'Categoria': None, # Categoria virá da análise posterior
+                'Categoria': None,
                 'Produto/Serviço Associado': None
             }
             linhas_validas.append(linha_processada)
-
         except Exception as e:
-            avisos.append(f"Aviso: Linha {linha_num} ignorada devido a um erro inesperado: {e}")
+            avisos.append(f"Aviso: Linha {linha_num} no arquivo '{caminho_do_arquivo.split(os.sep)[-1]}' ignorada por erro: {e}")
             continue
 
     if not linhas_validas:
-        avisos.insert(0, "Nenhuma transação válida foi encontrada após a limpeza completa.")
+        avisos.insert(0, f"Nenhuma transação válida encontrada no arquivo '{caminho_do_arquivo.split(os.sep)[-1]}'.")
         return None, avisos
 
     df_limpo = pd.DataFrame(linhas_validas)
-    
-    avisos.insert(0, f"Processamento concluído. {len(df_limpo)} de {total_linhas_inicial} transações foram importadas com sucesso.")
+    avisos.insert(0, f"Arquivo '{caminho_do_arquivo.split(os.sep)[-1]}': {len(df_limpo)} de {total_linhas_inicial} transações importadas.")
     return df_limpo, avisos

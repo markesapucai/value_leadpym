@@ -10,70 +10,81 @@ from dotenv import load_dotenv
 
 from o_script_universal import analisar_fluxo_de_caixa
 
+
 load_dotenv()
 
 app = Flask(__name__)
-CORS(app)
+CORS(app, resources={r"/*": {"origins": "*"}})
 
 @app.route('/upload', methods=['POST'])
 def upload_extrato():
-    if 'extrato' not in request.files:
-        return jsonify({"erro": "Nenhum arquivo enviado"}), 400
-    arquivo = request.files['extrato']
-    # Não precisamos mais do 'tipo_planilha', a IA vai descobrir!
-    saldo_inicial_str = request.form.get('saldo_inicial', '0')
     
     try:
+        arquivos = request.files.getlist('extratos[]')
+
+        if not arquivos or (len(arquivos) == 1 and arquivos[0].filename == ''):
+            return jsonify({"erro": "Nenhum arquivo enviado"}), 400
+            
+        saldo_inicial_str = request.form.get('saldo_inicial', '0')
         saldo_inicial = float(saldo_inicial_str.replace(',', '.'))
-    except ValueError:
-        saldo_inicial = 0.0
 
-    if arquivo.filename == '':
-        return jsonify({"erro": "Nome de arquivo vazio"}), 400
+        os.makedirs("temp", exist_ok=True)
+        caminhos_temporarios = []
+        lista_de_dataframes = []
+        avisos_consolidados = []
 
-    caminho_temporario = os.path.join("temp", arquivo.filename)
-    os.makedirs("temp", exist_ok=True)
-    arquivo.save(caminho_temporario)
+        # --- Loop para processar cada arquivo individualmente ---
+        for i, arquivo in enumerate(arquivos):
+            caminho_temporario = os.path.join("temp", f"{i}_{arquivo.filename}")
+            arquivo.save(caminho_temporario)
+            caminhos_temporarios.append(caminho_temporario)
+
+            # A lógica da IA e do Parser agora roda DENTRO do loop
+            MODO_DESENVOLVEDOR = os.getenv('MODO_DEV', 'False').lower() == 'true'
+            mapeamento_colunas = {}
+
+            if MODO_DESENVOLVEDOR:
+                mapeamento_colunas = { "data": "Data", "descricao": "Lançamento", "valor": "Valor" }
+            else:
+                if arquivo.filename.lower().endswith('.xlsx'):
+                    df_amostra = pd.read_excel(caminho_temporario, nrows=10, dtype=str)
+                else:
+                    df_amostra = pd.read_csv(caminho_temporario, nrows=10, dtype=str, sep=None, engine='python')
+                
+                amostra_csv = df_amostra.to_csv(index=False)
+                mapeamento_colunas = get_column_mapping_from_ai(amostra_csv)
+
+            if "erro" in mapeamento_colunas:
+                avisos_consolidados.append(f"Falha ao processar '{arquivo.filename}': A IA não conseguiu ler o arquivo.")
+                continue
+            
+            df_limpo, avisos_arquivo = parse_universal_extrato(caminho_temporario, mapeamento_colunas)
+            avisos_consolidados.extend(avisos_arquivo)
+
+            if df_limpo is not None and not df_limpo.empty:
+                lista_de_dataframes.append(df_limpo)
     
-    try:
-        # --- ETAPA 1: A "ESPIADA" NA PLANILHA ---
-        # Lemos apenas as 10 primeiras linhas para ter uma amostra
-        df_amostra = pd.read_excel(caminho_temporario, nrows=10)
-        amostra_csv = df_amostra.to_csv(index=False)
+        # --- Consolidação de todos os resultados ---
+        if not lista_de_dataframes:
+            return jsonify({"erro": "Nenhum dos arquivos enviados pôde ser processado com sucesso.", "avisos": avisos_consolidados}), 400
 
-        # --- ETAPA 2: PERGUNTAR À IA ---
-        print("Enviando amostra para a IA para obter o mapeamento...")
-        mapeamento_colunas = get_column_mapping_from_ai(amostra_csv)
-
-        # Verificação de erro da IA
-        if "erro" in mapeamento_colunas:
-            return jsonify({"erro": f"A IA falhou em analisar a planilha: {mapeamento_colunas['erro']}"}), 500
-        print(f"IA retornou o mapeamento: {mapeamento_colunas}")
-
-        # --- ETAPA 3: USAR O PARSER UNIVERSAL ---
-        # Agora processamos o arquivo inteiro usando o mapa da IA
-        df_limpo, avisos = parse_universal_extrato(caminho_temporario, mapeamento_colunas)
+        df_consolidado = pd.concat(lista_de_dataframes, ignore_index=True)
+        df_consolidado = df_consolidado.sort_values(by='Data', ascending=True).reset_index(drop=True)
         
-        resultado_analise = None
-        if df_limpo is not None and not df_limpo.empty:
-            # A análise principal continua a mesma!
-            resultado_analise = analisar_fluxo_de_caixa(df_limpo, saldo_inicial)
+        resultado_analise = analisar_fluxo_de_caixa(df_consolidado, saldo_inicial)
         
-        # Juntamos os avisos do parser com qualquer outra informação
-        resposta_final = { "analise": resultado_analise, "avisos": avisos }
-        
-        # Adiciona o mapeamento da IA nos avisos para debug (opcional, mas útil)
-        resposta_final["avisos"].insert(0, f"IA identificou o layout: {mapeamento_colunas}")
+        resposta_final = { "analise": resultado_analise, "avisos": avisos_consolidados }
         
         return jsonify(resposta_final)
 
-    except Exception:
+    except Exception as e:
         tb_str = traceback.format_exc()
-        print(f"--- ERRO DETALHADO NO BACKEND ---\n{tb_str}\n---------------------------------")
-        return jsonify({"erro": "Ocorreu um erro crítico no servidor.", "traceback": tb_str}), 500
+        print(f"--- ERRO CRÍTICO CAPTURADO NO BLOCO GERAL ---\n{tb_str}\n---------------------------------") # CÂMERA DE ERRO
+        return jsonify({"erro": "Ocorreu um erro crítico no servidor. Verifique o console do backend.", "traceback": tb_str}), 500
     finally:
-        if os.path.exists(caminho_temporario):
-            os.remove(caminho_temporario)
+        for caminho in caminhos_temporarios:
+            if os.path.exists(caminho):
+                os.remove(caminho)
 
 
 @app.route('/salvar-regras', methods=['POST'])

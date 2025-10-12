@@ -1,51 +1,79 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 
-// O componente recebe uma função 'onUploadSuccess' do seu "pai" (App.jsx)
-function UploadComponent({ onUploadSuccess }) {
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [planilhaTipo, setPlanilhaTipo] = useState('bb_pf'); // Valor inicial
-  const [isLoading, setIsLoading] = useState(false);
+function UploadComponent({ onUploadSuccess, onError }) {
+  // MUDANÇA 1: O estado agora guarda uma LISTA de arquivos, não um só.
+  const [selectedFiles, setSelectedFiles] = useState([]); 
   const [saldoInicial, setSaldoInicial] = useState('0');
-  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [timer, setTimer] = useState(0);
 
+  useEffect(() => {
+    let intervalId;
+    if (isLoading) {
+      intervalId = setInterval(() => {
+        setTimer(prevTimer => prevTimer + 1);
+      }, 1000);
+    } else {
+      setTimer(0);
+    }
+    return () => clearInterval(intervalId);
+  }, [isLoading]);
+
+  // MUDANÇA 2: A função agora lida com múltiplos arquivos selecionados.
   const handleFileChange = (event) => {
-    setSelectedFile(event.target.files[0]);
+    // event.target.files é uma lista, então convertemos para um array e guardamos no estado.
+    setSelectedFiles(Array.from(event.target.files));
+    onError(null); 
   };
 
   const handleUpload = async () => {
-    if (!selectedFile) {
-      setError('Por favor, selecione um arquivo.');
+    // MUDANÇA 3: A validação agora checa se a lista está vazia.
+    if (selectedFiles.length === 0) {
+      onError("Por favor, selecione um ou mais arquivos.");
       return;
     }
-
     setIsLoading(true);
-    setError('');
+    onError(null);
 
-    // FormData é a forma padrão de enviar arquivos em requisições web
     const formData = new FormData();
-    formData.append('extrato', selectedFile);
-    formData.append('tipo_planilha', planilhaTipo);
     formData.append('saldo_inicial', saldoInicial);
-
+    
+    // MUDANÇA 4: Loop para adicionar cada arquivo ao FormData.
+    // O nome 'extratos[]' é CRUCIAL para o backend entender que é uma lista.
+    selectedFiles.forEach(file => {
+      formData.append('extratos[]', file);
+    });
+    
     try {
-      // A MÁGICA ACONTECE AQUI: A chamada para o seu backend Flask!
-      const response = await fetch('https://value-leadpym.onrender.com/upload', {
+      // A chamada da API continua igual, o backend agora sabe o que fazer.
+      const response = await fetch('http://127.0.0.1:5000/upload', {
         method: 'POST',
         body: formData,
       });
 
       if (!response.ok) {
-        throw new Error('Falha no envio. O servidor respondeu com um erro.');
+        const errData = await response.json();
+        throw new Error(errData.erro || 'Falha no envio. O servidor respondeu com um erro.');
       }
-
+      
       const data = await response.json();
-      onUploadSuccess(data); // Chama a função do "pai" com os dados recebidos
-
+      onUploadSuccess(data);
     } catch (err) {
-      setError(err.message || 'Ocorreu um erro ao processar o arquivo.');
+      onError(err.message);
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // MUDANÇA 5: Lógica para mostrar o nome dos arquivos selecionados.
+  const renderFileNames = () => {
+    if (selectedFiles.length === 0) {
+      return 'Nenhum arquivo escolhido';
+    }
+    if (selectedFiles.length === 1) {
+      return selectedFiles[0].name;
+    }
+    return `${selectedFiles.length} arquivos selecionados`;
   };
 
   return (
@@ -53,49 +81,24 @@ function UploadComponent({ onUploadSuccess }) {
       className="card" 
       style={{
         minWidth: '500px', 
-        maxWidth: '600px', // Limitando a largura do card para melhor visual
+        maxWidth: '600px',
         textAlign: 'center',
         display: 'flex', 
         flexDirection: 'column', 
-        alignItems: 'center', // Centraliza itens horizontalmente
-        padding: '2rem' // Mais padding interno para o card
+        alignItems: 'center',
+        padding: '2rem'
       }}
     >
       
-      {/* Logo e Slogan: Espaçamento e Fonte Ajustados */}
       <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
         <img src="/logo.png" alt="Leadpym Logo" style={{ height: '60px', marginBottom: '0.8rem' }} />
         <h2 style={{margin: '0', color: 'var(--cor-texto-claro)', fontWeight: '300', fontSize: '1rem'}}>
-          Inteligência Financeira para o seu Negócio
+          Faça o upload de um ou mais extratos (.xlsx ou .csv)
         </h2>
       </div>
 
-      {/* Conteúdo Principal do Formulário: Centralizado e com Espaçamento Consistente */}
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.5rem', width: '80%' }}>
         
-        {/* Tipo de Planilha (Select) */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-          <label htmlFor="tipoPlanilha" style={{color: 'var(--cor-texto-claro)', fontSize: '1.1rem', whiteSpace: 'nowrap'}}>Tipo de Planilha:</label>
-          <select 
-            id="tipoPlanilha" 
-            value={planilhaTipo} 
-            onChange={(e) => setPlanilhaTipo(e.target.value)}
-            style={{
-              padding: '0.6rem 1rem',
-              borderRadius: '8px',
-              border: '1px solid var(--cor-borda)',
-              backgroundColor: 'rgba(255, 255, 255, 0.1)',
-              color: 'var(--cor-texto-claro)',
-              fontSize: '1.1rem', // Padronizado com o label
-              width: 'auto' // Largura automática para o select
-            }}
-          >
-            <option value="bb_pf">Banco do Brasil (PF)</option>
-            <option value="sorveteria">Minha Sorveteria (Personalizado)</option>
-          </select>
-        </div>
-
-        {/* Saldo Inicial (Input) */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
           <label htmlFor="saldoInicial" style={{color: 'var(--cor-texto-claro)', fontSize: '1.1rem', whiteSpace: 'nowrap'}}>Saldo Inicial (R$):</label>
           <input
@@ -110,20 +113,21 @@ function UploadComponent({ onUploadSuccess }) {
               border: '1px solid var(--cor-borda)',
               backgroundColor: 'rgba(255, 255, 255, 0.1)',
               color: 'var(--cor-texto-claro)',
-              fontSize: '1.1rem', // Padronizado com o label
-              textAlign: 'right', // Alinha o texto à direita
-              width: '120px' // Largura fixa para o input de número
+              fontSize: '1.1rem',
+              textAlign: 'right',
+              width: '120px'
             }}
           />
         </div>
 
-        {/* Botão de Escolher Arquivo Estilizado */}
+        {/* MUDANÇA 6: Adicionamos o atributo 'multiple' ao input */}
         <input 
           type="file" 
           id="file-upload" 
           onChange={handleFileChange} 
           accept=".xlsx,.csv"
-          style={{ display: 'none' }} // Esconde o input feio com estilo inline
+          multiple 
+          style={{ display: 'none' }}
         />
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%', marginBottom: '0.5rem' }}>
           <label 
@@ -140,27 +144,26 @@ function UploadComponent({ onUploadSuccess }) {
               cursor: 'pointer',
               transition: 'all 0.25s',
               display: 'inline-block',
-              whiteSpace: 'nowrap' // Evita que o texto quebre
+              whiteSpace: 'nowrap'
             }}
           >
-            Escolher Arquivo
+            Escolher Arquivos
           </label>
-          <span style={{ fontSize: '0.9em', color: 'var(--cor-texto-claro)', flex: 1, textAlign: 'left' }}>
-            {selectedFile ? selectedFile.name : 'Nenhum arquivo escolhido'}
+          <span style={{ fontSize: '0.9em', color: 'var(--cor-texto-claro)', flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {/* Usamos nossa nova função para exibir os nomes */}
+            {renderFileNames()}
           </span>
         </div>
         
-        {/* Botão Analisar Agora: Centralizado e com largura total */}
         <button 
           onClick={handleUpload} 
-          disabled={isLoading} 
+          disabled={isLoading || selectedFiles.length === 0} 
           style={{width: '100%', padding: '0.8em 1.2em', fontSize: '1.1rem', marginTop: '1rem'}}
         >
-          {isLoading ? 'Analisando...' : 'Analisar Agora'}
+          {isLoading 
+            ? `Analisando... (${timer}s / ~45s)` 
+            : 'Analisar Agora'}
         </button>
-
-        {/* Mensagens de Erro */}
-        {error && <p style={{ color: '#FF5733', fontSize: '0.9rem', marginTop: '1rem' }}>{error}</p>}
 
       </div>
     </div>

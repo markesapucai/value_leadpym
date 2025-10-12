@@ -86,7 +86,9 @@ function DashboardComponent({ data, onReset }) {
         }}>
       <h4 style={{marginTop: 0, color: 'var(--cor-primaria-verde)'}}>Relatório de Importação:</h4>
       <ul style={{ maxHeight: '100px', overflowY: 'auto', paddingLeft: '20px', color: 'var(--cor-texto-claro)' }}>
-       {avisos.map((aviso, index) => (<li key={index}>{aviso}</li>))}
+       {avisos.filter(aviso => !aviso.startsWith('IA identificou')).map((aviso, index) => (
+          <li key={index}>{aviso}</li>
+        ))}
      </ul>
    </div>
 )}
