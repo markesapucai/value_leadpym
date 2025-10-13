@@ -1,8 +1,11 @@
 Flask
 Flask-Cors
-pandas==1.5.3
-numpy==1.24.2
+pandas
+numpy
 openpyxl
 google-generativeai
 python-dotenv
 gunicorn
+Flask-SQLAlchemy
+psycopg2-binary
+Flask-JWT-Extended

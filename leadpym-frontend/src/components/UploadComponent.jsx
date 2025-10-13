@@ -26,8 +26,9 @@ function UploadComponent({ onUploadSuccess, onError }) {
     onError(null); 
   };
 
+  // Em: src/components/UploadComponent.jsx
+
   const handleUpload = async () => {
-    // MUDANÇA 3: A validação agora checa se a lista está vazia.
     if (selectedFiles.length === 0) {
       onError("Por favor, selecione um ou mais arquivos.");
       return;
@@ -35,28 +36,35 @@ function UploadComponent({ onUploadSuccess, onError }) {
     setIsLoading(true);
     onError(null);
 
+    const token = localStorage.getItem('authToken');
+    if (!token) {
+        onError("Sessão inválida. O token não foi encontrado. Faça login novamente.");
+        setIsLoading(false);
+        return;
+    }
+
+    const headers = new Headers();
+    headers.append('Authorization', `Bearer ${token}`);
+    
     const formData = new FormData();
     formData.append('saldo_inicial', saldoInicial);
     
-    // MUDANÇA 4: Loop para adicionar cada arquivo ao FormData.
-    // O nome 'extratos[]' é CRUCIAL para o backend entender que é uma lista.
     selectedFiles.forEach(file => {
       formData.append('extratos[]', file);
     });
     
     try {
-      // A chamada da API continua igual, o backend agora sabe o que fazer.
       const response = await fetch('http://127.0.0.1:5000/upload', {
         method: 'POST',
+        headers: headers,
         body: formData,
       });
+      const data = await response.json();
 
       if (!response.ok) {
-        const errData = await response.json();
-        throw new Error(errData.erro || 'Falha no envio. O servidor respondeu com um erro.');
+        throw new Error(data.erro || data.msg || `Falha na requisição com status ${response.status}`);
       }
       
-      const data = await response.json();
       onUploadSuccess(data);
     } catch (err) {
       onError(err.message);

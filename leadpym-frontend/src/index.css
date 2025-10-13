@@ -148,3 +148,34 @@ hr {
   margin-top: 0;
   margin-bottom: 0;
 }
+
+.error-message {
+  background-color: rgba(255, 82, 82, 0.2);
+  color: #ffcdd2;
+  padding: 1rem;
+  border-radius: 8px;
+  border: 1px solid #e57373;
+  margin-bottom: 2rem;
+  max-width: 400px;
+  text-align: center;
+}
+
+.success-message {
+  background-color: rgba(102, 187, 106, 0.2);
+  color: #c8e6c9;
+  padding: 1rem;
+  border-radius: 8px;
+  border: 1px solid #81c784;
+  margin-bottom: 2rem;
+  max-width: 400px;
+  text-align: center;
+}
+
+.logout-button {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  background: transparent;
+  border: 1px solid var(--cor-borda);
+  color: var(--cor-texto-secundario);
+}

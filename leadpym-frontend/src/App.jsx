@@ -1,54 +1,103 @@
-// Em: src/App.jsx
-
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, useNavigate } from 'react-router-dom';
 import UploadComponent from './components/UploadComponent';
 import DashboardComponent from './components/DashboardComponent';
+import Login from './components/Login';
+import Register from './components/Register';
+import './index.css';
 
-function App() {
+// Componente "Guardião" que gerencia a lógica de login/logout e rotas
+function AuthWrapper() {
+  const navigate = useNavigate();
+  const [token, setToken] = useState(localStorage.getItem('authToken'));
   const [dashboardData, setDashboardData] = useState(null);
-  const [error, setError] = useState(null); // Estado para guardar a mensagem de erro
+  const [error, setError] = useState(null);
+  const [successMessage, setSuccessMessage] = useState('');
 
-  // Função que será chamada pelo UploadComponent quando o backend responder com SUCESSO
+  // Efeito que roda uma vez para verificar se já existe um token
+  useEffect(() => {
+    const storedToken = localStorage.getItem('authToken');
+    if (storedToken) {
+      setToken(storedToken);
+    }
+  }, []);
+
+  const handleLogin = (newToken) => {
+    localStorage.setItem('authToken', newToken);
+    setToken(newToken);
+    setError(null);
+    navigate('/app'); // Redireciona para a tela principal após login
+  };
+  
+  const handleLogout = () => {
+    localStorage.removeItem('authToken');
+    setToken(null);
+    setDashboardData(null);
+    setError(null);
+    navigate('/'); // Volta para a tela de login
+  };
+
+  const handleRegisterSuccess = () => {
+    setError(null);
+    setSuccessMessage('Cadastro realizado com sucesso! Faça seu login.');
+    navigate('/'); // Leva o usuário para a tela de login após o cadastro
+  };
+
   const handleUploadSuccess = (data) => {
-    setError(null); // Limpa qualquer erro anterior
+    setError(null);
     setDashboardData(data);
   };
   
-  // Função para voltar para a tela de upload
   const handleReset = () => {
     setDashboardData(null);
-    setError(null); // Limpa o erro ao resetar
+    setError(null);
+  };
+  
+  // Limpa mensagens de sucesso/erro quando o usuário começa a digitar
+  const clearMessages = () => {
+    setError(null);
+    setSuccessMessage('');
+  };
+
+  // Se não houver token, mostre as rotas de login/cadastro
+  if (!token) {
+    return (
+      <div className="auth-container">
+        {error && <div className="error-message">{error}</div>}
+        {successMessage && <div className="success-message">{successMessage}</div>}
+        <Routes>
+          <Route path="/" element={<Login onLogin={handleLogin} onError={(err) => { clearMessages(); setError(err); }} />} />
+          <Route path="/register" element={<Register onRegisterSuccess={handleRegisterSuccess} onError={(err) => { clearMessages(); setError(err); }} />} />
+          <Route path="*" element={<Login onLogin={handleLogin} onError={(err) => { clearMessages(); setError(err); }} />} /> {/* Rota padrão */}
+        </Routes>
+      </div>
+    );
   }
 
+  // Se houver token, mostre a aplicação principal
   return (
     <div className="app-container">
-      {/* Se houver uma mensagem de erro, exiba-a */}
-      {error && (
-        <div style={{
-          backgroundColor: 'rgba(255, 82, 82, 0.2)',
-          color: '#ffcdd2',
-          padding: '1rem',
-          borderRadius: '8px',
-          border: '1px solid #e57373',
-          marginBottom: '2rem',
-          maxWidth: '600px',
-          textAlign: 'center',
-          wordBreak: 'break-word' // Garante que mensagens longas não quebrem o layout
-        }}>
-          <strong>Erro:</strong> {error}
-        </div>
-      )}
-
-      {/* Se não houver dados, mostre a tela de upload. Se houver, mostre o dashboard. */}
+      <button onClick={handleLogout} className="logout-button">Sair</button>
+      {error && <div className="error-message" style={{marginBottom: '1rem'}}>{error}</div>}
+      
       {!dashboardData ? (
         <UploadComponent 
-          onUploadSuccess={handleUploadSuccess} // CORRIGIDO: Agora o nome da função está correto
-          onError={setError}                    // CONECTADO: Agora a função setError é passada
+          onUploadSuccess={handleUploadSuccess} 
+          onError={setError}
         />
       ) : (
         <DashboardComponent data={dashboardData} onReset={handleReset} />
       )}
     </div>
+  );
+}
+
+// Componente principal que provê o roteador
+function App() {
+  return (
+    <BrowserRouter>
+      <AuthWrapper />
+    </BrowserRouter>
   );
 }
 

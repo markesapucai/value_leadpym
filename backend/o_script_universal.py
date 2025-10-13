@@ -2,6 +2,7 @@ import pandas as pd
 import json
 import re
 import numpy as np
+from models import CategorizationRule
 
 def extrair_entidade_v4(row):
     detalhes = str(row.get('detalhes', '')).strip()
@@ -19,13 +20,14 @@ def extrair_entidade_v4(row):
         if palavra not in PALAVRAS_IGNORADAS and len(palavra) > 2: return palavra.capitalize()
     return "Desconhecido"
 
-def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0):
+def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None):
     regras = {}
-    try:
-        with open('regras_de_categorizacao.json', 'r', encoding='utf-8') as f:
-            regras = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        pass
+    if user_id:
+        # Busca no banco de dados TODAS as regras que pertencem a ESTE usuário
+        regras_do_usuario = CategorizationRule.query.filter_by(user_id=user_id).all()
+        # Transforma a lista de objetos em um dicionário simples {'entidade': 'categoria'}
+        regras = {regra.entity_name: regra.category for regra in regras_do_usuario}
+        print(f"--- [ANALISE] Encontradas {len(regras)} regras personalizadas para o usuário {user_id} ---")
 
     transacoes_df['Data'] = pd.to_datetime(transacoes_df['Data'])
     transacoes_df['Valor'] = pd.to_numeric(transacoes_df['Valor'])
