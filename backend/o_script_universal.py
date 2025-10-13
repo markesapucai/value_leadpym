@@ -57,11 +57,12 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0):
         ranking_despesas = despesas.groupby('Categoria')['Valor'].sum().sort_values(ascending=False).head(5)
 
     lucratividade_produto = {}
-    if 'Produto/Serviço Associado' in transacoes_df.columns and not transacoes_df['Produto/Serviço Associado'].isnull().all():
-        transacoes_produto = transacoes_df.dropna(subset=['Produto/Serviço Associado'])
-        if not transacoes_produto.empty:
-            resultado_produto = transacoes_produto.groupby('Produto/Serviço Associado')['Valor'].sum()
-            lucratividade_produto = resultado_produto.to_dict()
+    # --- NOVA ANÁLISE DE RECEITA POR PRODUTO/SERVIÇO ---
+    df_receitas = transacoes_df[transacoes_df['Valor'] > 0]
+    lucratividade_produto = pd.Series(dtype='float64')
+    if not df_receitas.empty:
+    # Agrupa as receitas pela Entidade (que representa o produto/serviço vendido)
+        lucratividade_produto = df_receitas.groupby('Entidade')['Valor'].sum().sort_values(ascending=False)
     
     top_fornecedores = despesas.groupby('Entidade')['Valor'].sum().abs().sort_values(ascending=False).head(5)
     top_clientes = transacoes_df[transacoes_df['Valor'] > 0].groupby('Entidade')['Valor'].sum().sort_values(ascending=False).head(5)
@@ -110,7 +111,7 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0):
     dashboard_data = {
         "kpis": { "receitaTotal": round(float(receita_total), 2), "despesaTotal": round(float(abs(despesa_total)), 2), "lucroLiquido": round(float(lucro_liquido), 2) },
         "rankingDespesas": to_sorted_list(ranking_despesas),
-        "lucratividadePorProduto": to_sorted_list(pd.Series(lucratividade_produto)),
+        "lucratividadePorProduto": to_sorted_list(lucratividade_produto),
         "topFornecedores": to_sorted_list(top_fornecedores),
         "topClientes": to_sorted_list(top_clientes),
         "assinaturas": assinaturas_ordenadas,

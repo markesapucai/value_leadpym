@@ -1,6 +1,7 @@
 import React from 'react';
 import HorizontalBarChart from './HorizontalBarChart';
 import LineChartComponent from './LineChartComponent';
+import LucratividadeProduto from './LucratividadeProduto';
 
 const CategoriaLinha = ({ transacao }) => {
   const [categoriaSelecionada, setCategoriaSelecionada] = React.useState('');
@@ -98,7 +99,7 @@ function DashboardComponent({ data, onReset }) {
       ) : (
         <>
           {analise.alertasVariacao && analise.alertasVariacao.length > 0 && (
-            <div style={{ textAlign: 'left', background: '#fffbeb', border: '1px solid #fde047', padding: '1rem', borderRadius: '8px', marginBottom: '2rem' }}>
+            <div style={{ textAlign: 'left', border: '1px solid #4a47fd71', padding: '1rem', borderRadius: '8px', marginBottom: '2rem' }}>
               <h3>💡 Insights e Alertas Proativos</h3>
               <ul>{renderAlertasList(analise.alertasVariacao)}</ul>
             </div>
@@ -136,6 +137,8 @@ function DashboardComponent({ data, onReset }) {
             <ul>{renderRankingList(analise.assinaturas)}</ul>
             <div style={{ textAlign: 'right', fontWeight: 'bold', marginTop: '1rem' }}>Custo Mensal Estimado: {formatarMoeda(calcularTotalAssinaturas(analise.assinaturas))}</div>
           </div>
+          <hr />
+          <LucratividadeProduto data={data.analise.lucratividadePorProduto} />
 
           {analise.transacoesNaoCategorizadas && analise.transacoesNaoCategorizadas.length > 0 && (
             <>
