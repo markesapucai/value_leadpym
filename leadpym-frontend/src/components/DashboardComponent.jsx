@@ -1,30 +1,39 @@
+import React, { useState } from 'react';
 import HorizontalBarChart from './HorizontalBarChart';
 import LineChartComponent from './LineChartComponent';
 import LucratividadeProduto from './LucratividadeProduto';
-import React, { useState } from 'react';
+import { toast } from 'react-toastify';
 
-const CategoriaLinha = ({ transacao, onSaveRule }) => {
+const CategoriaLinha = ({ transacao, onCategoryChange }) => {
   const [categoriaSelecionada, setCategoriaSelecionada] = useState('');
   const categoriasDisponiveis = ["Vendas", "Fornecedores", "Impostos", "Recursos Humanos", "Operacional", "Marketing", "Assinaturas", "Outras Despesas"];
 
-  // Função interna que apenas chama a função do Pai com os dados corretos
-  const handleSalvarClick = () => {
-    if (categoriaSelecionada) {
-      onSaveRule(transacao.Entidade, categoriaSelecionada);
-    }
+  const handleSelectionChange = (event) => {
+    const novaCategoria = event.target.value;
+    setCategoriaSelecionada(novaCategoria); 
+    onCategoryChange(transacao.Entidade, novaCategoria); 
   };
 
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px', borderBottom: '1px solid #eee' }}>
+    <div style={{ 
+        display: 'flex', 
+        justifyContent: 'space-between', 
+        alignItems: 'center', 
+        padding: '10px 15px', 
+        borderBottom: '1px solid #444', 
+        borderRadius: '5px', 
+        marginBottom: '5px' }}> 
       <span title={transacao.Descrição || `${transacao.lançamento} - ${transacao.detalhes}`}>
         {transacao.Entidade} ({formatarMoeda(transacao.Valor)})
       </span>
-      <div>
-        <select value={categoriaSelecionada} onChange={(e) => setCategoriaSelecionada(e.target.value)}>
+      <div className="categorize-controls">
+        <select 
+          value={categoriaSelecionada} 
+          onChange={handleSelectionChange} // <-- CONECTADO À NOSSA NOVA FUNÇÃO
+        >
           <option value="">Selecione...</option>
           {categoriasDisponiveis.map(cat => <option key={cat} value={cat}>{cat}</option>)}
         </select>
-        <button onClick={handleSalvarClick} disabled={!categoriaSelecionada} style={{ marginLeft: '8px', padding: '0.3em 0.6em', fontSize: '0.8em' }}>Salvar</button>
       </div>
     </div>
   );
@@ -59,42 +68,62 @@ const renderAlertasList = (alertas) => {
 function DashboardComponent({ data: initialData, onReset }) {
   const [data, setData] = useState(initialData);
   const [categorizationError, setCategorizationError] = useState(null); // <-- A "LÂMPADA" INSTALADA
+  const [pendingCategorizations, setPendingCategorizations] = useState({});
 
   const { analise, avisos } = data;
 
+  const handleCategorySelectionChange = (entidade, categoria) => {
+    setPendingCategorizations(prev => ({
+      ...prev,
+      [entidade]: categoria
+    }));
+  };
+
   // VERSÃO FINAL E SEGURA - AGORA NO LUGAR CERTO!
-  const handleSaveRule = async (entidade, categoria) => {
+  const handleBulkSaveRules = async () => {
     const token = localStorage.getItem('authToken');
     setCategorizationError(null);
 
+    // Transforma nosso objeto de anotações em uma lista que a API espera
+    const rulesToSave = Object.entries(pendingCategorizations).map(([entidade, categoria]) => ({
+      entidade,
+      categoria
+    }));
+
+    if (rulesToSave.length === 0) return; // Não faz nada se não houver mudanças
+
     try {
-      const response = await fetch('http://127.0.0.1:5000/salvar-regras', {
+      // Chamada para uma NOVA ROTA no backend
+      const response = await fetch('http://127.0.0.1:5000/api/bulk-save-rules', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ entidade, categoria })
+        body: JSON.stringify({ rules: rulesToSave }),
       });
-
+      
       const responseData = await response.json();
-      if (!response.ok) throw new Error(responseData.msg || 'Falha ao salvar a regra.');
+      if (!response.ok) throw new Error(responseData.msg || 'Falha ao salvar as regras.');
 
-      // Atualiza o estado para remover a transação da lista
+      // Sucesso! Limpa as transações salvas da tela e reseta as anotações
       setData(prevData => ({
         ...prevData,
         analise: {
           ...prevData.analise,
-          // CORREÇÃO: Usando o mesmo nome do JSX
           transacoesNaoCategorizadas: prevData.analise.transacoesNaoCategorizadas.filter(
-            t => t.Entidade !== entidade
+            t => !pendingCategorizations[t.Entidade]
           )
         }
       }));
+      setPendingCategorizations({});
+      // AQUI VAMOS COLOCAR UMA MENSAGEM DE SUCESSO ELEGANTE DEPOIS
+      toast.success('Regras salvas com sucesso!')
 
     } catch (error) {
-      console.error("Erro ao salvar regra:", error);
+      console.error("Erro ao salvar regras em lote:", error);
       setCategorizationError(error.message);
+      toast.error(error.message || 'Falha ao salvar as regras.');
     }
   };
   
@@ -184,13 +213,12 @@ function DashboardComponent({ data: initialData, onReset }) {
             {categorizationError && <div className="error-message">{categorizationError}</div>}
             <div style={{ maxHeight: '300px', overflowY: 'auto', border: '1px solid #ddd', borderRadius: '8px' }}>
               {analise.transacoesNaoCategorizadas.map((transacao, index) => (
-                <CategoriaLinha 
-                  key={index} 
-                  transacao={transacao} 
-                  onSaveRule={handleSaveRule} // <-- A PRANCHETA FOI ENTREGUE!
-                />
-              ))}
+              <CategoriaLinha key={index} transacao={transacao} onCategoryChange={handleCategorySelectionChange} />
+            ))}
             </div>
+            <button onClick={handleBulkSaveRules} style={{marginTop: '1rem'}}>
+              Salvar Alterações
+            </button>
           </div>
         </>
           )}

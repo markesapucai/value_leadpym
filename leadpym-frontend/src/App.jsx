@@ -6,6 +6,8 @@ import Login from './components/Login';
 import Register from './components/Register';
 import ConfigPage from './components/ConfigPage';
 import './index.css';
+import { ToastContainer } from 'react-toastify';
+import 'react-toastify/dist/ReactToastify.css';
 
 // Componente "Guardião" que gerencia a lógica de login/logout e rotas
 function AuthWrapper() {
@@ -63,6 +65,7 @@ function AuthWrapper() {
   // Se não houver token, mostre as rotas de login/cadastro
   if (!token) {
     return (
+      
       <div className="auth-container">
         {error && <div className="error-message">{error}</div>}
         {successMessage && <div className="success-message">{successMessage}</div>}
@@ -72,6 +75,7 @@ function AuthWrapper() {
           <Route path="*" element={<Login onLogin={handleLogin} onError={(err) => { clearMessages(); setError(err); }} />} /> {/* Rota padrão */}
         </Routes>
       </div>
+      
     );
   }
 
@@ -111,6 +115,18 @@ function AuthWrapper() {
 function App() {
   return (
     <BrowserRouter>
+    <ToastContainer
+        position="top-right"
+        autoClose={5000}
+        hideProgressBar={false}
+        newestOnTop={false}
+        closeOnClick
+        rtl={false}
+        pauseOnFocusLoss
+        draggable
+        pauseOnHover
+        theme="dark"
+      />
       <AuthWrapper />
     </BrowserRouter>
   );

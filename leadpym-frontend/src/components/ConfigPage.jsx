@@ -92,6 +92,27 @@ function ConfigPage() {
     <div className="card" style={{ width: '80%', maxWidth: '800px' }}>
       <Link to="/app" style={{ alignSelf: 'flex-start', marginBottom: '1rem' }}>← Voltar para o Início</Link>
       <h2>Configuração de Produtos e Custos</h2>
+      <div style={{
+          backgroundColor: 'rgba(74, 222, 128, 0.1)', 
+          borderLeft: '4px solid var(--cor-primaria)',
+          padding: '1rem',
+          margin: '1rem 0',
+          fontSize: '0.9rem'
+        }}>
+          <h4 style={{marginTop: 0}}>Como associar corretamente?</h4>
+          <p>
+            Para obter a <strong>Margem de Contribuição</strong> real de um produto, associe apenas os custos que são <strong>variáveis e diretos</strong>.
+          </p>
+          <p>
+            Faça a si mesmo a <strong>"Pergunta de Ouro"</strong>: <i>"Se eu vender UMA unidade a mais deste produto, este custo específico aumenta?"</i>
+          </p>
+          <p>
+            ✅ <strong>Associe:</strong> Matéria-prima, embalagens, comissões de venda.
+            <br/>
+            ❌ <strong>NÃO Associe:</strong> Aluguel, salários, assinaturas de software, marketing.
+          </p>
+      </div>
+
       <p>Associe as categorias de despesa a cada um dos seus produtos de receita. Isso é essencial para calcular a Margem de Contribuição.</p>
       
       {successMessage && <div className="success-message" style={{marginBottom: '1rem'}}>{successMessage}</div>}

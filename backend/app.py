@@ -231,6 +231,48 @@ def create_app():
 
         return jsonify({"msg": f"Associações para o produto '{product.name}' salvas com sucesso!"})
 
+    @app.route('/api/bulk-save-rules', methods=['POST'])
+    @jwt_required()
+    def bulk_save_rules():
+        current_user_id = get_jwt_identity()
+        data = request.get_json()
+        rules = data.get('rules', [])
+
+        if not rules:
+            return jsonify({"msg": "Nenhuma regra para salvar."}), 400
+
+        try:
+            for rule_data in rules:
+                entidade = rule_data.get('entidade')
+                categoria = rule_data.get('categoria')
+
+                if not entidade or not categoria:
+                    continue # Pula regras malformadas
+
+                # Procura se já existe uma regra para essa entidade
+                regra_existente = CategorizationRule.query.filter_by(
+                    user_id=current_user_id, 
+                    entity_name=entidade
+                ).first()
+
+                if regra_existente:
+                    regra_existente.category = categoria # Atualiza a categoria
+                else:
+                    nova_regra = CategorizationRule(
+                        user_id=current_user_id,
+                        entity_name=entidade,
+                        category=categoria
+                    )
+                    db.session.add(nova_regra)
+            
+            db.session.commit() # Salva TODAS as alterações de uma vez
+            return jsonify({"msg": f"{len(rules)} regras salvas/atualizadas com sucesso!"}), 200
+
+        except Exception as e:
+            db.session.rollback()
+            print(f"--- ERRO AO SALVAR REGRAS EM LOTE: {e} ---")
+            return jsonify({"msg": "Erro interno ao salvar regras."}), 500
+
     @app.cli.command("create-db")
     def create_db():
         with app.app_context():
