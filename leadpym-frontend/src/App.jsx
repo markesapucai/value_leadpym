@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Link, useNavigate } from 'react-router-dom';
 import UploadComponent from './components/UploadComponent';
 import DashboardComponent from './components/DashboardComponent';
 import Login from './components/Login';
 import Register from './components/Register';
+import ConfigPage from './components/ConfigPage';
 import './index.css';
 
 // Componente "Guardião" que gerencia a lógica de login/logout e rotas
@@ -77,18 +78,32 @@ function AuthWrapper() {
   // Se houver token, mostre a aplicação principal
   return (
     <div className="app-container">
+    <nav style={{ position: 'absolute', top: 20, right: 20, display: 'flex', gap: '1rem', alignItems: 'center', flexDirection: 'row' }}>
+      <Link to="/configuracoes" style={{ color: 'var(--cor-texto-secundario)', textDecoration: 'none' }}>
+        Configurações
+      </Link>
       <button onClick={handleLogout} className="logout-button">Sair</button>
-      {error && <div className="error-message" style={{marginBottom: '1rem'}}>{error}</div>}
-      
-      {!dashboardData ? (
-        <UploadComponent 
-          onUploadSuccess={handleUploadSuccess} 
-          onError={setError}
-        />
-      ) : (
-        <DashboardComponent data={dashboardData} onReset={handleReset} />
-      )}
-    </div>
+    </nav>
+
+    {error && <div className="error-message" style={{marginBottom: '1rem'}}>{error}</div>}
+    
+    {/* O Roteador agora controla o que é exibido */}
+    <Routes>
+      {/* Rota Principal: contém a sua lógica original */}
+      <Route path="/app" element={
+        !dashboardData ? (
+          <UploadComponent 
+            onUploadSuccess={handleUploadSuccess} 
+            onError={setError}
+          />
+        ) : (
+          <DashboardComponent data={dashboardData} onReset={handleReset} />
+        )
+      }/>
+
+      <Route path="/configuracoes" element={<ConfigPage />} />
+    </Routes>
+  </div>
   );
 }
 

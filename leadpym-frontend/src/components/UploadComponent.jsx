@@ -6,6 +6,7 @@ function UploadComponent({ onUploadSuccess, onError }) {
   const [saldoInicial, setSaldoInicial] = useState('0');
   const [isLoading, setIsLoading] = useState(false);
   const [timer, setTimer] = useState(0);
+  
 
   useEffect(() => {
     let intervalId;

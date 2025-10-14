@@ -2,7 +2,8 @@ import pandas as pd
 import json
 import re
 import numpy as np
-from models import CategorizationRule
+from extensions import db 
+from models import Product, CategorizationRule 
 
 def extrair_entidade_v4(row):
     detalhes = str(row.get('detalhes', '')).strip()
@@ -20,14 +21,13 @@ def extrair_entidade_v4(row):
         if palavra not in PALAVRAS_IGNORADAS and len(palavra) > 2: return palavra.capitalize()
     return "Desconhecido"
 
-def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None):
+def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=None):
     regras = {}
-    if user_id:
-        # Busca no banco de dados TODAS as regras que pertencem a ESTE usuário
-        regras_do_usuario = CategorizationRule.query.filter_by(user_id=user_id).all()
-        # Transforma a lista de objetos em um dicionário simples {'entidade': 'categoria'}
-        regras = {regra.entity_name: regra.category for regra in regras_do_usuario}
-        print(f"--- [ANALISE] Encontradas {len(regras)} regras personalizadas para o usuário {user_id} ---")
+    if user_id and app:
+        with app.app_context():
+            regras_do_usuario = CategorizationRule.query.filter_by(user_id=user_id).all()
+            regras = {regra.entity_name: regra.category for regra in regras_do_usuario}
+            print(f"--- [ANALISE] Encontradas {len(regras)} regras personalizadas para o usuário {user_id} ---")
 
     transacoes_df['Data'] = pd.to_datetime(transacoes_df['Data'])
     transacoes_df['Valor'] = pd.to_numeric(transacoes_df['Valor'])
@@ -43,7 +43,7 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None):
     
     transacoes_df = transacoes_df.sort_values(by='Data')
     
-    # Cálculos principais
+    # Cálculos principais (permanecem iguais)
     receita_total = transacoes_df[transacoes_df['Valor'] > 0]['Valor'].sum()
     despesa_total = transacoes_df[transacoes_df['Valor'] < 0]['Valor'].sum()
     lucro_liquido = receita_total + despesa_total
@@ -58,13 +58,33 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None):
         despesas['Valor'] = despesas['Valor'].abs()
         ranking_despesas = despesas.groupby('Categoria')['Valor'].sum().sort_values(ascending=False).head(5)
 
-    lucratividade_produto = {}
-    # --- NOVA ANÁLISE DE RECEITA POR PRODUTO/SERVIÇO ---
-    df_receitas = transacoes_df[transacoes_df['Valor'] > 0]
-    lucratividade_produto = pd.Series(dtype='float64')
-    if not df_receitas.empty:
-    # Agrupa as receitas pela Entidade (que representa o produto/serviço vendido)
-        lucratividade_produto = df_receitas.groupby('Entidade')['Valor'].sum().sort_values(ascending=False)
+    # ====================================================================
+    # --- CÁLCULO DA MARGEM DE CONTRIBUIÇÃO POR PRODUTO (A NOVA LÓGICA) ---
+    # ====================================================================
+    margem_contribuicao_por_produto = []
+    if user_id and app:
+        with app.app_context():
+            produtos_vendidos = transacoes_df[transacoes_df['Valor'] > 0].groupby('Entidade')['Valor'].sum()
+            # AGORA USAMOS AS DESPESAS POR ENTIDADE, NÃO POR CATEGORIA
+            despesas_por_entidade = transacoes_df[transacoes_df['Valor'] < 0].groupby('Entidade')['Valor'].sum().abs()
+
+            for nome_produto, receita_produto in produtos_vendidos.items():
+                custo_total_produto = 0
+                produto_db = Product.query.filter_by(name=nome_produto, user_id=user_id).first()
+
+                if produto_db:
+                    # Pega os NOMES DAS ENTIDADES de custo associadas a este produto
+                    nomes_entidades_custo = {rule.entity_name for rule in produto_db.cost_rules}
+
+                    # Soma as despesas APENAS das entidades associadas
+                    for entidade_nome in nomes_entidades_custo:
+                        if entidade_nome in despesas_por_entidade.index:
+                            custo_total_produto += despesas_por_entidade[entidade_nome]
+
+                margem = receita_produto - custo_total_produto
+                margem_contribuicao_por_produto.append([nome_produto, margem])
+
+    margem_contribuicao_por_produto.sort(key=lambda x: x[1], reverse=True)
     
     top_fornecedores = despesas.groupby('Entidade')['Valor'].sum().abs().sort_values(ascending=False).head(5)
     top_clientes = transacoes_df[transacoes_df['Valor'] > 0].groupby('Entidade')['Valor'].sum().sort_values(ascending=False).head(5)
@@ -110,10 +130,33 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None):
 
     transacoes_nao_categorizadas = transacoes_df[transacoes_df['Categoria'].isnull()].drop_duplicates(subset=['Entidade'])
 
+    # --- NOVO BLOCO: APRENDIZADO E PERSISTÊNCIA (COM CONTEXTO) ---
+    if user_id and app:
+        with app.app_context():
+            # Pega as entidades únicas das receitas para serem os "Produtos"
+            nomes_produtos = transacoes_df[transacoes_df['Valor'] > 0]['Entidade'].unique()
+            
+            # Pega produtos que JÁ existem no DB para este usuário
+            produtos_existentes = {p.name for p in Product.query.filter_by(user_id=user_id).all()}
+
+            # Adiciona apenas os produtos que ainda não foram salvos
+            novos_produtos_adicionados = 0
+            for nome in nomes_produtos:
+                if nome not in produtos_existentes:
+                    novo_produto = Product(name=nome, user_id=user_id)
+                    db.session.add(novo_produto)
+                    novos_produtos_adicionados += 1
+            
+            if novos_produtos_adicionados > 0:
+                db.session.commit()
+            
+            print(f"--- [APRENDIZADO] Descobertos {novos_produtos_adicionados} novos produtos para o usuário {user_id} ---")
+    # --- FIM DO NOVO BLOCO ---
+    
     dashboard_data = {
         "kpis": { "receitaTotal": round(float(receita_total), 2), "despesaTotal": round(float(abs(despesa_total)), 2), "lucroLiquido": round(float(lucro_liquido), 2) },
         "rankingDespesas": to_sorted_list(ranking_despesas),
-        "lucratividadePorProduto": to_sorted_list(lucratividade_produto),
+        "margemContribuicaoPorProduto": margem_contribuicao_por_produto,
         "topFornecedores": to_sorted_list(top_fornecedores),
         "topClientes": to_sorted_list(top_clientes),
         "assinaturas": assinaturas_ordenadas,
