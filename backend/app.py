@@ -1,19 +1,25 @@
 import os
+import pandas as pd
+import traceback
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from dotenv import load_dotenv
-import pandas as pd
-import traceback
+from sqlalchemy.exc import IntegrityError
+
+from models import User, CategorizationRule, Product, Transaction
 from ai_handler import get_column_mapping_from_ai
-from parsers import parse_universal_extrato
-from o_script_universal import analisar_fluxo_de_caixa
+from parsers import parse_universal_extrato, extrair_entidade_v4
+from o_script_universal import analisar_fluxo_de_caixa_comparativo
+from datetime import datetime, date, timedelta
 
 # Nossas novas importações para o sistema V3
 from extensions import db
-from models import User, CategorizationRule, Product
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identity, JWTManager
+from datetime import datetime, date
+from dateutil.relativedelta import relativedelta
 
+from o_script_universal import analisar_fluxo_de_caixa
 # Carrega as variáveis de ambiente (do arquivo .env)
 load_dotenv()
 
@@ -83,67 +89,143 @@ def create_app():
     @jwt_required()
     def upload_extrato():
         current_user_id = get_jwt_identity()
-        print(f"--- Rota /upload acessada pelo usuário ID: {current_user_id} ---")
+        if not current_user_id:
+            return jsonify({"erro": "Usuário não identificado"}), 401
 
         try:
             arquivos = request.files.getlist('extratos[]')
-            if not arquivos or (len(arquivos) == 1 and arquivos[0].filename == ''):
-                return jsonify({"erro": "Nenhum arquivo enviado"}), 400
-                
-            saldo_inicial_str = request.form.get('saldo_inicial', '0')
-            saldo_inicial = float(saldo_inicial_str.replace(',', '.'))
-
+            if not arquivos or (len(arquivos) == 1 and arquivos[0].filename == ''): return jsonify({"erro": "Nenhum arquivo enviado"}), 400
             os.makedirs("temp", exist_ok=True)
-            caminhos_temporarios = []
-            lista_de_dataframes = []
-            avisos_consolidados = []
-
+            lista_de_dataframes, avisos_consolidados, caminhos_temporarios = [], [], []
             for i, arquivo in enumerate(arquivos):
                 caminho_temporario = os.path.join("temp", f"{current_user_id}_{i}_{arquivo.filename}")
                 arquivo.save(caminho_temporario)
                 caminhos_temporarios.append(caminho_temporario)
-
-                MODO_DESENVOLVEDOR = os.getenv('MODO_DEV', 'False').lower() == 'true'
-                mapeamento_colunas = {}
-
-                if MODO_DESENVOLVEDOR:
-                    mapeamento_colunas = { "data": "Data", "descricao": "Lançamento", "valor": "Valor" }
+                MODO_DEV = os.getenv('MODO_DEV', 'False').lower() == 'true'
+                if MODO_DEV: mapeamento_colunas = { "data": "Data", "descricao": "Lançamento", "valor": "Valor", "categoria": "Categoria", "tipo_valor": "unico" }
                 else:
-                    if arquivo.filename.lower().endswith('.xlsx'):
-                        df_amostra = pd.read_excel(caminho_temporario, nrows=10, dtype=str)
-                    else:
-                        df_amostra = pd.read_csv(caminho_temporario, nrows=10, dtype=str, sep=None, engine='python')
-                    
-                    amostra_csv = df_amostra.to_csv(index=False)
-                    mapeamento_colunas = get_column_mapping_from_ai(amostra_csv)
-
+                    df_amostra = pd.read_excel(caminho_temporario, nrows=10, dtype=str) if arquivo.filename.lower().endswith('.xlsx') else pd.read_csv(caminho_temporario, nrows=10, dtype=str, sep=None, engine='python')
+                    mapeamento_colunas = get_column_mapping_from_ai(df_amostra.to_csv(index=False))
                 if "erro" in mapeamento_colunas:
-                    avisos_consolidados.append(f"Falha ao processar '{arquivo.filename}': {mapeamento_colunas.get('erro', 'Erro desconhecido da IA')}")
+                    avisos_consolidados.append(f"Falha ao processar '{arquivo.filename}': {mapeamento_colunas.get('erro', 'IA não conseguiu ler')}")
                     continue
-                
-                df_limpo, avisos_arquivo = parse_universal_extrato(caminho_temporario, mapeamento_colunas)
-                avisos_consolidados.extend(avisos_arquivo)
-
-                if df_limpo is not None and not df_limpo.empty:
-                    lista_de_dataframes.append(df_limpo)
-        
-            if not lista_de_dataframes:
-                return jsonify({"erro": "Nenhum dos arquivos enviados pôde ser processado.", "avisos": avisos_consolidados}), 400
-
+                df_limpo, avisos_parse = parse_universal_extrato(caminho_temporario, mapeamento_colunas)
+                avisos_consolidados.extend(avisos_parse)
+                if df_limpo is not None and not df_limpo.empty: lista_de_dataframes.append(df_limpo)
+            if not lista_de_dataframes: return jsonify({"erro": "Nenhum dos arquivos pôde ser processado.", "avisos": avisos_consolidados}), 400
             df_consolidado = pd.concat(lista_de_dataframes, ignore_index=True).sort_values(by='Data').reset_index(drop=True)
+
+
+            # 2. Enriquecimento dos dados (esta parte continua igual)
+            regras_do_usuario = CategorizationRule.query.filter_by(user_id=current_user_id).all()
+            regras_map = {regra.entity_name: regra.category for regra in regras_do_usuario}
+            df_consolidado['Entidade'] = df_consolidado.apply(extrair_entidade_v4, axis=1)
             
-            resultado_analise = analisar_fluxo_de_caixa(df_consolidado, saldo_inicial, user_id=current_user_id, app=app)
-            
-            return jsonify({ "analise": resultado_analise, "avisos": avisos_consolidados })
+            def aplicar_regras_se_necessario(row):
+                if 'Categoria' in row and pd.notna(row['Categoria']):
+                    return row['Categoria']
+                return regras_map.get(row['Entidade']) 
+
+            df_consolidado['Categoria'] = df_consolidado.apply(aplicar_regras_se_necessario, axis=1)
+
+            # ====================================================================
+            # --- A NOVA LÓGICA OTIMIZADA: MÉTODO "CARRETA" ---
+            # ====================================================================
+
+            # Passo A: Consultar o banco de dados UMA ÚNICA VEZ para buscar transações existentes.
+            # Criamos um "carimbo" único para cada transação (data, descrição, valor)
+            existing_transactions = db.session.query(Transaction.date, Transaction.description, Transaction.value).filter_by(user_id=current_user_id).all()
+            existing_transactions_set = set(existing_transactions)
+
+            # Passo B: Preparar a "carga" da carreta, adicionando apenas o que for novo.
+            new_transactions_to_add = []
+            for index, row in df_consolidado.iterrows():
+                # Cria o mesmo "carimbo" para a transação da planilha
+                transaction_tuple = (row['Data'].date(), row['Descrição'], row['Valor'])
+                
+                # Se o carimbo NÃO ESTIVER no nosso set de transações existentes, é uma nova transação.
+                if transaction_tuple not in existing_transactions_set:
+                    nova_transacao = Transaction(
+                        date=row['Data'].date(),
+                        description=row['Descrição'],
+                        value=row['Valor'],
+                        entity=row['Entidade'],
+                        category=row.get('Categoria'),
+                        user_id=current_user_id
+                    )
+                    new_transactions_to_add.append(nova_transacao)
+                    # Adiciona o carimbo ao set para evitar duplicatas dentro do mesmo arquivo
+                    existing_transactions_set.add(transaction_tuple)
+
+            # Passo C: Fazer a entrega em massa (se houver algo para entregar).
+            if new_transactions_to_add:
+                db.session.add_all(new_transactions_to_add) # Muito mais rápido que 'add' individual
+                db.session.commit() # UMA ÚNICA VIAGEM!
+
+            novas_transacoes_salvas = len(new_transactions_to_add)
+            print(f"--- [UPLOAD V3.1 OTIMIZADO] {novas_transacoes_salvas} novas transações salvas para o usuário {current_user_id} ---")
+
+            return jsonify({
+                "msg": f"Upload bem-sucedido! {novas_transacoes_salvas} novas transações foram adicionadas ao seu histórico.",
+                "avisos": avisos_consolidados
+            }), 200
 
         except Exception as e:
-            tb_str = traceback.format_exc()
-            print(f"--- ERRO CRÍTICO NA ROTA UPLOAD ---\n{tb_str}\n---------------------------------")
-            return jsonify({"erro": "Ocorreu um erro crítico no servidor.", "traceback": tb_str}), 500
+            db.session.rollback()
+            print(f"--- ERRO CRÍTICO NA ROTA UPLOAD: {traceback.format_exc()} ---")
+            return jsonify({"erro": "Erro crítico no servidor durante o processamento do upload."}), 500
         finally:
             for caminho in caminhos_temporarios:
                 if os.path.exists(caminho):
                     os.remove(caminho)
+
+    @app.route('/api/dashboard-data', methods=['GET'])
+    @jwt_required()
+    def get_dashboard_data():
+        current_user_id = get_jwt_identity()
+        period = request.args.get('period', 'this_month')
+        
+        # --- LÓGICA DE CÁLCULO DE DATAS (JÁ EXISTENTE, MAS COM REFORÇO) ---
+        today = date.today()
+        end_date = today
+        if period == 'this_month':
+            start_date = today.replace(day=1)
+        elif period == 'last_month':
+            last_month_end = today.replace(day=1) - timedelta(days=1)
+            start_date = last_month_end.replace(day=1)
+            end_date = last_month_end
+        elif period == 'last_90_days':
+            start_date = today - timedelta(days=89)
+        else: # Padrão para 'last_30_days'
+            start_date = today - timedelta(days=29)
+
+        # --- NOVO: CALCULA O PERÍODO ANTERIOR CORRESPONDENTE ---
+        period_duration = end_date - start_date
+        previous_end_date = start_date - timedelta(days=1)
+        previous_start_date = previous_end_date - period_duration
+
+        print(f"--- [DASHBOARD V2] Buscando dados para Usuário {current_user_id} ---")
+        print(f"--- [DASHBOARD V2] Período Atual: {start_date} a {end_date} ---")
+        print(f"--- [DASHBOARD V2] Período Anterior: {previous_start_date} a {previous_end_date} ---")
+
+        # --- BUSCA OS DOIS CONJUNTOS DE TRANSAÇÕES ---
+        transacoes_atuais_db = Transaction.query.filter(Transaction.user_id == current_user_id, Transaction.date.between(start_date, end_date)).all()
+        transacoes_anteriores_db = Transaction.query.filter(Transaction.user_id == current_user_id, Transaction.date.between(previous_start_date, previous_end_date)).all()
+
+        # --- CONVERTE AMBOS PARA DATAFRAME ---
+        df_atual = pd.DataFrame([t.__dict__ for t in transacoes_atuais_db]).drop(columns=['_sa_instance_state'], errors='ignore')
+        df_anterior = pd.DataFrame([t.__dict__ for t in transacoes_anteriores_db]).drop(columns=['_sa_instance_state'], errors='ignore')
+        
+        # Renomeia as colunas para o padrão que a análise espera
+        for df in [df_atual, df_anterior]:
+            if not df.empty:
+                df.rename(columns={'date': 'Data', 'description': 'Descrição', 'value': 'Valor', 'entity': 'Entidade', 'category': 'Categoria'}, inplace=True)
+
+        # --- CHAMA A ANÁLISE COM OS DOIS DATAFRAMES ---
+        resultado_analise = analisar_fluxo_de_caixa_comparativo(df_atual, df_anterior, user_id=current_user_id, app=app)
+        
+        return jsonify({"analise": resultado_analise})
+
 
     @app.route('/salvar-regras', methods=['POST'])
     @jwt_required()

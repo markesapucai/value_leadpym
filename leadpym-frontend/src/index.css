@@ -5,6 +5,14 @@
   --cor-texto-claro: #E0E0E0;
   --cor-texto-titulo: #FFFFFF;
   --cor-borda: #4f5b99;
+
+  --cor-receita-fundo: #E0F7FA; 
+  --cor-despesa-fundo: #FFEBEE; 
+  --cor-lucro-fundo: #E8F5E9;   
+
+  --cor-sucesso-verde: #4CAF50; /* Verde para tendências positivas */
+  --cor-erro-vermelho: #F44336; /* Vermelho para tendências negativas */
+  --cor-texto-principal: #333;  /* Cor para o texto dentro dos cards */
 }
 
 body {

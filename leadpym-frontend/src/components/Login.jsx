@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 
-function Login({ onLogin, onError }) {
+function Login({ onLoginSuccess, onError }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -23,9 +23,14 @@ function Login({ onLogin, onError }) {
         throw new Error(data.msg || 'Falha no login.');
       }
       
-      onLogin(data.access_token);
+      onLoginSuccess(data.access_token);
     } catch (err) {
+      console.error("!!!!!!!!!! ERRO CAPTURADO NO HANDLESUBMIT !!!!!!!!!!");
+      console.error(err);
       onError(err.message);
+      if (onError) {
+            onError(err.message);
+        }
     } finally {
       setIsLoading(false);
     }

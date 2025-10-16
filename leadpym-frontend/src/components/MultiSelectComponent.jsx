@@ -15,7 +15,8 @@ const customStyles = {
   }),
   menu: (provided) => ({
     ...provided,
-    backgroundColor: '#2D3748',
+    backgroundColor: '#a4b2cafa',
+    color: '#fff',
     border: '1px solid var(--cor-borda)',
 
   }),
