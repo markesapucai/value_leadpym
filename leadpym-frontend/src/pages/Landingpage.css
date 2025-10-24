@@ -1,0 +1,291 @@
+/* Em: frontend/src/pages/LandingPage.css (VERSÃO "GLASS EFFECT") */
+
+/* --- PADRÃO DE SEÇÃO --- */
+/* Removemos todos os fundos sólidos das seções */
+body {
+    background-image: url('/leadpym-frontend/public/FundoLP.png');
+}
+.problem-section, 
+.features-section, 
+.how-it-works-section, 
+.final-cta-section {
+    padding: 5rem 5%;
+    text-align: center;
+    /* O fundo agora é transparente, mostrando o body */
+}
+
+/* Títulos principais das seções */
+.problem-section h2, 
+.features-section h2, 
+.how-it-works-section h2, 
+.final-cta-section h2 {
+    font-size: 2.5rem;
+    margin-bottom: 1.5rem;
+    color: var(--cor-texto-claro);
+}
+
+/* Textos de parágrafo das seções */
+.problem-section p, 
+.final-cta-section p {
+    font-size: 1.2rem;
+    color: var(--cor-texto-secundario);
+    max-width: 700px;
+    margin: 0 auto 2rem auto;
+}
+
+
+/* --- 1. HERO SECTION (A SEÇÃO PRINCIPAL) --- */
+.hero-section {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 2rem;
+    padding: 6rem 5%;
+    min-height: 85vh; /* Damos altura para o fundo brilhar */
+    color: var(--cor-texto-claro);
+    /* Sem cor de fundo aqui! */
+}
+
+/* O "VIDRO" principal do Hero */
+.hero-content {
+    flex-basis: 50%;
+    max-width: 600px;
+    padding: 2.5rem;
+    
+    /* --- O EFEITO GLASS --- */
+    background: var(--cor-card-vidro);
+    backdrop-filter: blur(12px); /* O "fosco" */
+    -webkit-backdrop-filter: blur(12px);
+    border-radius: 16px;
+    border: 1px solid var(--cor-borda-vidro);
+    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+}
+
+.hero-headline {
+    font-size: 3.5rem;
+    line-height: 1.2;
+    margin-bottom: 1.5rem;
+    font-weight: 700;
+}
+
+.highlight-text {
+    /* A cor primária verde-limão da sua marca */
+    color: var(--cor-primaria-verde);
+}
+
+.hero-subheadline {
+    font-size: 1.2rem;
+    line-height: 1.6;
+    margin-bottom: 2.5rem;
+    color: var(--cor-texto-secundario);
+}
+
+.hero-image-placeholder {
+    flex-basis: 40%;
+    max-width: 500px;
+}
+
+.hero-image-placeholder img {
+    width: 100%;
+    border-radius: 16px;
+    /* Damos um "vidro" sutil para a imagem também */
+    border: 1px solid var(--cor-borda-vidro);
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* --- BOTÃO DE AÇÃO (CTA) --- */
+.cta-button {
+    background-color: var(--cor-primaria-verde);
+    color: var(--cor-fundo-escuro); /* Texto escuro no botão claro */
+    padding: 1rem 2.5rem;
+    font-size: 1.1rem;
+    font-weight: bold;
+    text-decoration: none;
+    border-radius: 8px;
+    transition: all 0.3s ease;
+    border: none;
+    /* Sombra neon sutil */
+    box-shadow: 0 5px 20px rgba(196, 243, 10, 0.25);
+}
+
+.cta-button:hover {
+    background-color: var(--cor-texto-claro);
+    color: var(--cor-fundo-escuro);
+    transform: translateY(-3px);
+    box-shadow: 0 10px 25px rgba(196, 243, 10, 0.4);
+}
+
+.hero-small-text {
+    display: block;
+    margin-top: 1rem;
+    font-size: 0.9rem;
+    color: var(--cor-texto-secundario);
+}
+
+
+/* --- 2. SEÇÃO DE FEATURES (CARDS DE VIDRO) --- */
+.features-section {
+    display: flex;
+    justify-content: center;
+    gap: 2rem;
+    flex-wrap: wrap;
+}
+
+.feature-card {
+    flex-basis: 300px;
+    padding: 2.5rem 2rem;
+    text-align: left;
+    
+    /* --- O EFEITO GLASS --- */
+    background: var(--cor-card-vidro);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-radius: 16px;
+    border: 1px solid var(--cor-borda-vidro);
+    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+    
+    transition: all 0.3s ease;
+}
+
+.feature-card:hover {
+    transform: translateY(-10px);
+    box-shadow: 0 15px 30px rgba(0, 0, 0, 0.2);
+    border: 1px solid rgba(224, 224, 224, 0.3);
+}
+
+.feature-icon {
+    color: var(--cor-primaria-verde);
+    margin-bottom: 1.5rem;
+}
+
+.feature-card h3 {
+    font-size: 1.5rem;
+    margin-bottom: 1rem;
+    color: var(--cor-texto-claro);
+}
+
+.feature-card p {
+    font-size: 1rem;
+    line-height: 1.6;
+    color: var(--cor-texto-secundario);
+}
+
+/* --- 3. SEÇÃO "COMO FUNCIONA" (CARDS DE VIDRO) --- */
+.steps-container {
+    display: flex;
+    justify-content: center;
+    gap: 2rem;
+    flex-wrap: wrap;
+    margin-top: 3rem;
+}
+
+.step-card {
+    flex-basis: 300px;
+    position: relative;
+    padding: 2.5rem 2rem;
+    
+    /* --- O EFEITO GLASS --- */
+    background: var(--cor-card-vidro);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-radius: 16px;
+    border: 1px solid var(--cor-borda-vidro);
+    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+}
+
+/* Número "1" gigante e fosco */
+.step-card span {
+    font-size: 4rem;
+    font-weight: 700;
+    /* Marca d'água verde-limão */
+    color: rgba(196, 243, 10, 0.15); 
+    position: absolute;
+    top: 1rem;
+    left: 1.5rem;
+    z-index: 1;
+}
+
+.step-card h3 {
+    font-size: 1.5rem;
+    margin-bottom: 1rem;
+    position: relative;
+    z-index: 2;
+    color: var(--cor-texto-claro);
+}
+
+.step-card p {
+    font-size: 1rem;
+    line-height: 1.6;
+    color: var(--cor-texto-secundario);
+    position: relative;
+    z-index: 2;
+}
+
+/* --- 4. CTA FINAL --- */
+.final-cta-section {
+    /* Pode ser um painel de vidro grande também */
+    margin: 0 5%;
+    padding: 4rem 2rem;
+    border-radius: 16px;
+    
+    background: var(--cor-card-vidro);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--cor-borda-vidro);
+    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+}
+
+@media (max-width: 768px) {
+
+    /* --- 1. HERO SECTION --- */
+    .hero-section {
+        flex-direction: column; /* Empilha o texto e a imagem */
+        padding: 4rem 5%;
+        text-align: center; /* Centraliza o texto */
+    }
+
+    .hero-content {
+        max-width: 100%; /* Ocupa a largura total */
+        padding: 1.5rem; /* Menor padding no "vidro" */
+    }
+
+    .hero-headline {
+        font-size: 2.5rem; /* Título menor para caber */
+    }
+
+    .hero-subheadline {
+        font-size: 1rem; /* Subtítulo menor */
+    }
+
+    /* A imagem do dashboard mockup */
+    .hero-image-placeholder {
+        margin-top: 2rem; /* Espaço entre o texto e a imagem */
+        max-width: 90%;
+    }
+
+
+    /* --- 2. SEÇÕES PADRÃO (Features, Steps, etc) --- */
+    .problem-section, 
+    .features-section, 
+    .how-it-works-section, 
+    .final-cta-section {
+        padding: 3rem 5%; /* Menos padding vertical */
+    }
+
+    .problem-section h2, 
+    .features-section h2, 
+    .how-it-works-section h2, 
+    .final-cta-section h2 {
+        font-size: 2rem; /* Títulos de seção menores */
+    }
+    
+    /* Os cards (features e steps) já usam 'flex-wrap: wrap', 
+        o que é ótimo e já deve funcionar bem.
+        
+       Esta regra garante que eles não fiquem largos demais. */
+    .feature-card, .step-card {
+        flex-basis: 100%; /* Força cada card a ocupar 100% da largura */
+        max-width: 400px;
+    }
+}

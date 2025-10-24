@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import MultiSelectComponent from './MultiSelectComponent';
+import MultiSelectComponent from '../components/MultiSelectComponent';
 
 function ConfigPage() {
   const [products, setProducts] = useState([]);
@@ -33,7 +33,7 @@ function ConfigPage() {
   }, []); // O array vazio [] garante que isso rode apenas uma vez
 
   // Função para lidar com a mudança de seleção de categorias para um produto
-   const handleEntityChange = (productId, selectedIds) => {
+    const handleEntityChange = (productId, selectedIds) => {
     // Pega os objetos completos das entidades selecionadas
     const selectedEntities = availableCostEntities.filter(entity => 
       selectedIds.includes(entity.id.toString())

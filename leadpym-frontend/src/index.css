@@ -13,18 +13,30 @@
   --cor-sucesso-verde: #4CAF50; /* Verde para tendências positivas */
   --cor-erro-vermelho: #F44336; /* Vermelho para tendências negativas */
   --cor-texto-principal: #333;  /* Cor para o texto dentro dos cards */
+
+  --cor-borda-vidro: rgba(224, 224, 224, 0.15);
+  --cor-texto-secundario: #b0b0b0;
+  --cor-card-vidro: rgba(22, 33, 62, 0.65);
+}
+
+#root {
+  width: 100%;
+  min-height: 100vh;
+  display: flex; /* Faz o .app-container preencher a altura */
+  flex-direction: column;
 }
 
 body {
   margin: 0;
-  display: flex;
-  place-items: center;
+  padding: 0;
   min-width: 320px;
   min-height: 100vh;
+  
   background-image: url('/textura-fundo.jpeg');
   background-color: var(--cor-fundo-escuro);
   color: var(--cor-texto-claro);
   font-family: 'Poppins', sans-serif;
+  
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
@@ -34,6 +46,106 @@ body {
   justify-content: center;
   align-items: center;
   line-height: 1.2;
+}
+
+.main-header {
+    width: 100%;
+    position: sticky;  /* Header fixo no topo */
+    top: 0;
+    z-index: 1000;
+    box-sizing: border-box;
+    
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem 2rem;
+
+    /* --- A CORREÇÃO DE ESTILO --- */
+    /* Ele não é verde! Ele é de "vidro", como os cards. */
+    background: var(--cor-card-vidro); /* A cor do vidro (ex: rgba(22, 33, 62, 0.65)) */
+    backdrop-filter: blur(12px); /* O "fosco" */
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--cor-borda-vidro); /* A borda sutil do vidro */
+}
+
+/* --- 2. O LOGOTIPO (LeadPym) --- */
+.logo-text {
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: var(--cor-primaria-verde); /* A cor neon da sua marca! */
+    text-decoration: none; /* Remove o sublinhado do <Link> */
+    transition: color 0.3s ease;
+}
+.logo-text:hover {
+    color: var(--cor-texto-claro); /* Brilha para branco */
+}
+
+/* --- 3. OS LINKS PADRÃO (Login, Dashboard, Configurações) --- */
+.nav-link {
+    font-size: 1rem;
+    font-weight: 500;
+    color: var(--cor-texto-claro); /* Texto claro */
+    text-decoration: none; /* Remove o sublinhado */
+    padding: 0.5rem 1rem;
+    border-radius: 6px;
+    transition: all 0.3s ease;
+    
+    /* Importante para o <button> "Sair" se parecer com um link */
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-family: 'Poppins', sans-serif; /* Garante a mesma fonte */
+}
+.nav-link:hover {
+    background-color: rgba(255, 255, 255, 0.1); /* Brilho sutil no "vidro" */
+    color: var(--cor-texto-claro);
+}
+
+/* --- 4. O BOTÃO DE AÇÃO (Começar Agora) --- */
+.nav-button {
+    background-color: var(--cor-primaria-verde);
+    color: var(--cor-fundo-escuro) !important; /* Texto escuro no botão neon */
+    font-weight: bold;
+}
+.nav-button:hover {
+    background-color: var(--cor-texto-claro);
+    color: var(--cor-fundo-escuro) !important;
+    transform: translateY(-2px);
+}
+
+/* --- 5. O BOTÃO DE LOGOUT (Sair) --- */
+.logout-button {
+    /* Herda de .nav-link, mas mudamos a cor para "perigo" */
+    color: var(--cor-erro-vermelho, #F44336);
+}
+.logout-button:hover {
+    background-color: rgba(244, 67, 54, 0.1); /* Fundo vermelho sutil */
+    color: var(--cor-erro-vermelho, #F44336);
+}
+
+/* 3. O Contêiner do Conteúdo Principal (Onde as páginas são renderizadas) */
+.main-content-app {
+    width: 100%;
+    flex-grow: 1; /* Ocupa o espaço vertical */
+    padding: 2rem; /* Cria o "respiro" */
+    box-sizing: border-box;
+    
+    /* Centraliza o conteúdo (cards de login/dashboard) */
+    display: flex;
+    flex-direction: column;
+    align-items: center; 
+}
+
+/* 2. O Layout "LANDING PAGE" (Largo e sem padding) */
+.main-content-landing {
+    width: 100%;
+    flex-grow: 1; /* Ocupa o espaço vertical */
+    padding: 0;   /* SEM PADDING */
+    box-sizing: border-box;
+    
+    display: flex;
+    flex-direction: column;
+    /* SEM align-items: center (deixa esticar 100% da largura) */
 }
 
 h1, h2, h3, h4 {
@@ -98,16 +210,11 @@ hr {
 }
 
 .app-container {
-  width: 100%;
-  min-height: 100vh;
-  padding: 2rem;
-  box-sizing: border-box;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 2rem;
-  flex-wrap: wrap;
+    display: flex;
+    flex-direction: column; /* FORÇA O EMPILHAMENTO: Header em cima, Main embaixo */
+    min-height: 100vh;     /* Garante que o app ocupe a tela inteira */
 }
+
 
 .dashboard-section-black {
   background-color: #6d7ca53b; /* Fundo azul escuro com 75% de opacidade */
@@ -186,4 +293,204 @@ hr {
   background: transparent;
   border: 1px solid var(--cor-borda);
   color: var(--cor-texto-secundario);
+}
+
+/* Em: src/index.css (ou seu arquivo CSS global) */
+
+.ensine-leadpym-section {
+    background-color: var(--cor-card-padrao, #f5f5f5);
+    padding: 20px;
+    border-radius: 8px;
+    margin-top: 2rem;
+    color: var(--cor-texto-principal, #333);
+}
+
+.categoria-linha {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid #e0e0e0;
+}
+
+.categoria-entidade { font-weight: bold; flex-basis: 25%; }
+.categoria-valor { flex-basis: 15%; color: var(--cor-erro-vermelho, #F44336); }
+.categoria-descricao { flex-basis: 35%; font-size: 0.9em; color: #666; }
+.categoria-select-wrapper { flex-basis: 25%; display: flex; align-items: center; }
+
+.categoria-select {
+    width: 100%;
+    padding: 8px;
+    border-radius: 4px;
+    border: 1px solid #ccc;
+}
+
+.ia-sugestao-icone {
+    font-size: 1.2em;
+    margin-right: 8px;
+    animation: sparkle 1.5s infinite;
+}
+
+@keyframes sparkle {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+}
+
+.bulk-save-button {
+    background-color: var(--cor-sucesso-verde, #4CAF50);
+    color: white;
+    padding: 12px 20px;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 1em;
+    font-weight: bold;
+    margin-top: 20px;
+    float: right;
+    transition: background-color 0.3s ease;
+}
+
+.bulk-save-button:hover {
+    background-color: #45a049;
+}
+
+.sumario-ia-container {
+    background-color: var(--cor-fundo-preto, #1c1c1e); /* Fundo escuro */
+    color: #f5f5f7; /* Texto claro */
+    padding: 25px;
+    border-radius: 8px;
+    margin-top: 2rem;
+    border: 1px solid var(--cor-primaria-leve, #3a3a3c);
+}
+
+.sumario-ia-container h3,
+.sumario-ia-container strong {
+    color: var(--cor-primaria, #00bfff); /* Cor de destaque para títulos */
+    margin-top: 0;
+}
+
+.sumario-ia-container p {
+    line-height: 1.6;
+    font-size: 1rem;
+}
+
+.sumario-ia-container ul {
+    padding-left: 20px;
+}
+
+.sumario-ia-container li {
+    margin-bottom: 10px;
+}
+
+.sumario-ia-loading p {
+    color: #888;
+    text-align: center;
+}
+
+.sumario-ia-error p {
+    color: var(--cor-erro-vermelho, #F44336);
+    font-weight: bold;
+}
+.sumario-ia-error small {
+    color: #888;
+}
+
+/* Em: src/index.css */
+.report-button {
+    background-color: var(--cor-primaria, #00bfff);
+    color: white;
+    padding: 10px 15px;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 0.9em;
+    font-weight: bold;
+    transition: background-color 0.3s ease;
+}
+.report-button:hover {
+    background-color: #009ecc;
+}
+.report-button:disabled {
+    background-color: #555;
+    cursor: not-allowed;
+}
+/* Em: src/index.css */
+
+.report-prereq-warning {
+    background-color: rgba(255, 235, 59, 0.1); /* Um amarelo-alerta suave */
+    border: 1px solid rgba(255, 235, 59, 0.4);
+    border-radius: 5px;
+    padding: 10px 15px;
+    font-size: 0.9em;
+    max-width: 350px; 
+}
+
+.report-prereq-warning p {
+    margin: 0 0 10px 0;
+    font-weight: bold;
+    color: #FFF; 
+}
+
+.report-prereq-warning ul {
+    margin: 0;
+    padding-left: 20px;
+    color: #DDD; 
+}
+
+.report-prereq-warning li {
+    margin-bottom: 5px;
+}
+
+.report-prereq-warning li.complete {
+    color: var(--cor-sucesso-verde, #4CAF50);
+    text-decoration: line-through;
+}
+
+/* Em: src/index.css */
+
+
+@media (max-width: 768px) {
+
+    /* --- 1. O HEADER --- */
+    .main-header {
+        flex-direction: column; /* Empilha o Logo e a Navegação */
+        gap: 1rem;
+        padding: 1rem; /* Menos padding no celular */
+    }
+
+    /* O <nav> é o container dos links */
+    .main-header nav {
+        display: flex;
+        flex-wrap: wrap; /* Deixa os botões quebrarem a linha se precisar */
+        justify-content: center;
+        gap: 0.5rem;
+    }
+
+    .logo-text {
+        font-size: 1.5rem; /* Um pouco menor no celular */
+    }
+
+    /* --- 2. O LAYOUT DO APP (Login, Dashboard, etc) --- */
+    .main-content-app {
+        padding: 1rem; /* Menos padding nos cards de login/dashboard */
+    }
+
+    /* --- 3. O LAYOUT DA LANDING PAGE --- */
+    /* (Só para garantir que o padding dela se mantenha 0) */
+    .main-content-landing {
+        padding: 0;
+    }
+}
+
+@media (max-width: 768px) {
+    /* ... (suas regras de .main-header, .main-content-app, etc.) ... */
+
+    /* --- ADICIONE ISTO --- */
+    /* Assumindo que seu card de Login/Registro tem esta classe */
+    .card {
+        width: 100%; /* Ocupa 100% da largura do .main-content-app */
+        max-width: 400px; /* Garante que não fique GIGANTE */
+        padding: 1.5rem; /* Menos padding no celular */
+        box-sizing: border-box;
+    }
 }

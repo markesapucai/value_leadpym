@@ -2,8 +2,8 @@
 
 import React, { useState } from 'react';
 import { toast } from 'react-toastify';
-import UploadComponent from './UploadComponent';
-import DashboardComponent from './DashboardComponent';
+import UploadComponent from '../components/UploadComponent';
+import Dashboard from '../pages/Dashboard';
 
 function HomePage() {
     const [uploadComplete, setUploadComplete] = useState(false);
@@ -26,7 +26,7 @@ function HomePage() {
             {!uploadComplete ? (
                 <UploadComponent onUploadSuccess={handleUploadSuccess} onError={handleError} />
             ) : (
-                <DashboardComponent onReset={handleReset} />
+                <Dashboard onReset={handleReset} />
             )}
         </>
     );

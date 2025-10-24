@@ -4,27 +4,19 @@ import re
 import numpy as np
 from extensions import db 
 from models import Product, CategorizationRule 
-
-def extrair_entidade_v4(row):
-    detalhes = str(row.get('detalhes', '')).strip()
-    lancamento = str(row.get('lançamento', '')).lower().strip()
-    if detalhes:
-        if ' - ' in detalhes:
-            partes = detalhes.split(' - ')
-            if len(partes) > 1:
-                entidade = partes[1].strip()
-                if len(entidade) > 2: return entidade.capitalize()
-        if len(detalhes) > 2: return detalhes.capitalize()
-    PALAVRAS_IGNORADAS = {'de', 'do', 'da', 'pix', 'pagamento', 'pagto', 'compra', 'venda', 'servicos'}
-    palavras = re.sub(r'[^a-zA-Z\s]', '', lancamento).split()
-    for palavra in palavras:
-        if palavra not in PALAVRAS_IGNORADAS and len(palavra) > 2: return palavra.capitalize()
-    return "Desconhecido"
+try:
+    from ai_handler import sugerir_categoria_ia, get_entity_from_ai, gerar_sumario_ia # Adicione a nova função
+except ImportError:
+    print("AVISO: ai_handler.py não encontrado ou faltando funções. Fallbacks da IA não funcionarão.")
+    sugerir_categoria_ia = None
+    get_entity_from_ai = None
+    gerar_sumario_ia = None
 
 def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=None):
     if transacoes_df.empty:
         return { "kpis": {"receitaTotal": 0, "despesaTotal": 0, "lucroLiquido": 0}, "rankingDespesas": [], "margemContribuicaoPorProduto": [], "topFornecedores": [], "topClientes": [], "assinaturas": [], "alertasVariacao": [], "fluxoCaixaDiario": [], "transacoesNaoCategorizadas": [] }
     
+    is_margem_contribuicao_real = False
     # ====================================================================
     # PASSO 1: PREPARAÇÃO (Sua lógica, intocada)
     # ====================================================================
@@ -94,6 +86,7 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
                             custo_total_produto += despesas_por_entidade[entidade_nome]
                 margem = receita_produto - custo_total_produto
                 margem_contribuicao_por_produto.append([nome_produto, margem])
+                is_margem_contribuicao_real = True
     margem_contribuicao_por_produto.sort(key=lambda x: x[1], reverse=True)
 
     assinaturas_encontradas = {}
@@ -136,9 +129,8 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
         saldo_diario_df['data'] = pd.to_datetime(saldo_diario_df['data']).dt.strftime('%d/%m')
         fluxo_caixa_diario_data = saldo_diario_df.to_dict('records')
 
-    df_nao_categorizadas = transacoes_df[transacoes_df['Categoria'].isnull()].drop_duplicates(subset=['Entidade'])
-    lista_nao_categorizadas = df_nao_categorizadas.replace({np.nan: None}).to_dict('records')
 
+    raw_transactions_list = transacoes_df.replace({np.nan: None}).to_dict('records')
     # --- NOVO BLOCO: APRENDIZADO E PERSISTÊNCIA (COM CONTEXTO) ---
     if user_id and app:
         with app.app_context():
@@ -154,8 +146,40 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
             
             if novos_produtos_adicionados > 0:
                 db.session.commit()
-            
     
+    df_nao_categorizadas = transacoes_df[transacoes_df['Categoria'].isnull()].drop_duplicates(subset=['Entidade'])
+    
+    # --- A MUDANÇA CRUCIAL ---
+    # 1. Criamos a lista de categorias válidas dinamicamente,
+    #    baseado no que o próprio usuário já categorizou na planilha.
+    categorias_validas_do_usuario = transacoes_df['Categoria'].dropna().unique().tolist()
+    
+    # 2. Se a lista estiver vazia (ex: 1º upload, planilha sem categorias),
+    #    usamos um fallback genérico para a IA ter por onde começar.
+    if not categorias_validas_do_usuario:
+        categorias_validas_do_usuario = ['Vendas', 'Fornecedores', 'Impostos', 'Assinaturas', 'Operacional', 'Outras Despesas']
+
+    print(f"--- [IA Categoria] Usando lista de categorias dinâmica: {categorias_validas_do_usuario} ---")
+
+    lista_nao_categorizadas_com_sugestoes = []
+    
+    if sugerir_categoria_ia: # Só tenta se a função de IA foi importada
+        print(f"--- [IA Categoria] Analisando {len(df_nao_categorizadas)} transações não categorizadas... ---")
+        for index, row in df_nao_categorizadas.iterrows():
+            descricao = row['Descrição']
+            # 3. Passamos a lista DINÂMICA para a IA
+            sugestao = sugerir_categoria_ia(descricao, categorias_validas_do_usuario) 
+            
+            linha_dict = row.replace({np.nan: None}).to_dict()
+            linha_dict['suggestedCategory'] = sugestao
+            
+            lista_nao_categorizadas_com_sugestoes.append(linha_dict)
+        print("--- [IA Categoria] Análise de sugestões concluída. ---")
+    else:
+        # Se a IA falhar, retorna a lista sem sugestões
+        lista_nao_categorizadas_com_sugestoes = df_nao_categorizadas.replace({np.nan: None}).to_dict('records')
+
+        
     return {
         "kpis": { "receitaTotal": round(float(receita_total), 2), "despesaTotal": round(float(despesa_total), 2), "lucroLiquido": round(float(lucro_liquido), 2) },
         "rankingDespesas": to_sorted_list(ranking_despesas),
@@ -165,7 +189,9 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
         "assinaturas": assinaturas_ordenadas,
         "alertasVariacao": alertas_variacao,
         "fluxoCaixaDiario": fluxo_caixa_diario_data,
-        "transacoesNaoCategorizadas": lista_nao_categorizadas
+        "transacoesNaoCategorizadas": lista_nao_categorizadas_com_sugestoes,
+        "rawTransactions": raw_transactions_list,
+        "isMargemContribuicaoReal": is_margem_contribuicao_real
     }
 
 def analisar_fluxo_de_caixa_comparativo(df_atual, df_anterior, user_id=None, app=None):

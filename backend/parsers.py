@@ -5,6 +5,78 @@ import numpy as np
 import re
 import os
 
+try:
+    from ai_handler import get_entity_from_ai # Vamos criar essa função específica!
+except ImportError:
+    print("AVISO: ai_handler.py ou get_entity_from_ai não encontrado. O fallback da IA não funcionará.")
+    get_entity_from_ai = None # Define como None se não puder importar
+
+def extrair_entidade_hibrida(row):
+    descricao = str(row.get('Descrição', '')).strip()
+    if not descricao:
+        return "Desconhecido"
+    
+    descricao_upper = descricao.upper()
+
+    # --- TENTATIVA 1: LÓGICA REGEX (RÁPIDA E BARATA) ---
+    # (A mesma lógica RegEx de antes)
+    match_pix = re.search(r'PIX - (?:PARA|DE|QR CODE - .+? - CLIENTE):?\s*([A-Z\sÇÃÕÉÍÁÚÂÊÔ&]+?)(?: - CPF|\s*$)', descricao_upper)
+    if match_pix:
+        entidade_regex = match_pix.group(1).strip()
+        if len(entidade_regex) > 2: return entidade_regex.title()
+
+    match_card = re.search(r'COMPRA APROVADA NO SEU CARTAO FINAL \d+ EM ([\w\s.-]+?) NO VALOR', descricao_upper)
+    if match_card:
+        entidade_regex = match_card.group(1).strip()
+        if len(entidade_regex) > 2: return entidade_regex.title()
+
+    match_pagto = re.search(r'PAGTO (?:COBRANCA|CONTA|BOLETO) - (.+)', descricao_upper)
+    if match_pagto:
+        entidade_regex = match_pagto.group(1).strip()
+        if len(entidade_regex) > 2: return entidade_regex.title()
+
+    match_ted = re.search(r'(?:TED|TEF) \d+ - (.+?) -', descricao_upper)
+    if match_ted:
+        entidade_regex = match_ted.group(1).strip()
+        if len(entidade_regex) > 2: return entidade_regex.title()
+
+    palavras_chave_conhecidas = ['IFOOD', 'UBER', 'GOOGLE', 'FACEBOOK', 'SPOTIFY', 'NETFLIX', 'HUBSPOT', 'CANVA']
+    for chave in palavras_chave_conhecidas:
+        if chave in descricao_upper:
+            return chave.title()
+
+    # --- TENTATIVA 2: O "PORTEIRO INTELIGENTE" (SMART GATE) ---
+    
+    # Palavras que indicam uma descrição "complexa" que PRECISA de IA
+    PALAVRAS_GATILHO_IA = ['PIX', 'TED', 'TEF', 'PAGTO', 'COBRANCA', 'CLIENTE', 'CPF', 'CNPJ', 'RECEBIDO DE', 'ENVIADO PARA']
+    
+    # Verificamos se alguma palavra-gatilho está na descrição
+    precisa_de_ia = any(gatilho in descricao_upper for gatilho in PALAVRAS_GATILHO_IA)
+
+    if precisa_de_ia and get_entity_from_ai:
+        print(f"--- [IA Híbrida] RegEx falhou para descrição complexa: '{descricao}'. Tentando IA... ---")
+        try:
+            entidade_ia = get_entity_from_ai(descricao)
+            if entidade_ia and entidade_ia.lower() != "desconhecido":
+                print(f"--- [IA Híbrida] IA encontrou: '{entidade_ia}' ---")
+                return entidade_ia.title()
+            else:
+                print(f"--- [IA Híbrida] IA não encontrou. Usando fallback simples. ---")
+        except Exception as e:
+            print(f"--- [IA Híbrida] ERRO ao chamar IA: {e}. Usando fallback simples. ---")
+            # Se der 429 (quota), capturamos aqui e seguimos para o fallback
+    
+    # --- FALLBACK FINAL (SE REGEX E IA FALHAREM, OU SE A DESCRIÇÃO FOR "SIMPLES") ---
+    # Para "Venda de milkshake" ou "Aluguel", o código vai pular a IA e vir direto para cá.
+    
+    fallback_final = descricao.title()
+    
+    # Limpa o fallback de lixo comum que a IA deveria ter pego
+    fallback_final = fallback_final.replace("Pix Recebido - ", "").replace("Pix Enviado - ", "").replace("Pagto Cobranca - ", "")
+    fallback_final = fallback_final[:60].strip() # Aumenta o limite para nomes mais longos
+
+    return fallback_final if len(fallback_final) > 2 else "Desconhecido"
+
 # --- FERRAMENTA DE EXTRAÇÃO DE ENTIDADE (JÁ ESTÁ PERFEITA) ---
 def extrair_entidade_v4(row):
     # Garante que a coluna 'Descrição' exista antes de tentar acessá-la
@@ -66,7 +138,7 @@ def parse_universal_extrato(caminho_arquivo, mapeamento_colunas):
         col_categoria = mapeamento_colunas.get('categoria')
         
         if not all([col_data, col_descricao]):
-             return None, [f"Erro Crítico: A IA não conseguiu mapear as colunas de 'data' ou 'descricao'."]
+            return None, [f"Erro Crítico: A IA não conseguiu mapear as colunas de 'data' ou 'descricao'."]
 
         linhas_validas = []
         for index, row in df.iterrows():

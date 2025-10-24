@@ -17,6 +17,9 @@ const formatarTickEixoX = (valor) => {
 
 
 const HorizontalBarChart = ({ data, dataKey, nameKey, fillColor }) => {
+  if (!Array.isArray(data) || data.length === 0) {
+        return <p style={{ textAlign: 'center', color: '#888', marginTop: '20px' }}>Nenhum dado para exibir.</p>;
+    }
   const chartData = data.map(([name, value]) => ({
     [nameKey]: name,
     [dataKey]: value,
