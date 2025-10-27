@@ -25,7 +25,7 @@ function App() {
     const handleLoginSuccess = (token) => {
         localStorage.setItem('authToken', token);
         setIsAuthenticated(true);
-        navigate('/app'); // Manda para a página de upload
+        navigate('/app/dashboard'); 
     };
 
     const handleRegisterSuccess = () => {

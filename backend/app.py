@@ -11,6 +11,7 @@ from ai_handler import get_column_mapping_from_ai, gerar_sumario_ia
 from parsers import parse_universal_extrato, extrair_entidade_v4, extrair_entidade_hibrida
 from o_script_universal import analisar_fluxo_de_caixa_comparativo
 from datetime import datetime, date, timedelta
+from sqlalchemy import not_
 
 # Nossas novas importações para o sistema V3
 from extensions import db
@@ -354,8 +355,8 @@ def create_app():
     def get_products_config():
         current_user_id = get_jwt_identity()
         
-        # Busca todos os produtos (Isso está correto)
-        products = Product.query.filter_by(user_id=current_user_id).all()
+        products_query = Product.query.filter_by(user_id=current_user_id)
+        products_pendentes = products_query.filter(not_(Product.cost_rules.any())).all()
         
         
         # 1. Definimos a "LISTA BRANCA" de categorias que representam Custo Variável (COGS)
@@ -376,7 +377,7 @@ def create_app():
 
         # Formata os dados para o frontend (Isso está correto)
         products_data = []
-        for p in products:
+        for p in products_pendentes:
             products_data.append({
                 "id": p.id,
                 "name": p.name,

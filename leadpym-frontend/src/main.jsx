@@ -10,7 +10,16 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
       <App />
-      <ToastContainer autoClose={3000} hideProgressBar />
+      <ToastContainer
+          autoClose={3000}
+          hideProgressBar={false}
+          newestOnTop={false}
+          closeOnClick
+          rtl={false}
+          pauseOnFocusLoss
+          draggable
+          pauseOnHover
+          theme="dark" /* Combina com seu layout "Glass" */ />
     </BrowserRouter>
   </React.StrictMode>,
 )

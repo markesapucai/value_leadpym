@@ -28,6 +28,9 @@ function Header({ isAuthenticated, onLogout, location }) {
                     <>
                         <div style={{ display: 'flex', gap: '1vh' }}>
                             <Link to="/app" style={{ color: 'var(--cor-texto-secundario)', textDecoration: 'none' }}>
+                                Upload
+                            </Link>
+                            <Link to="/app/dashboard" style={{ color: 'var(--cor-texto-secundario)', textDecoration: 'none' }}>
                                 Dashboard
                             </Link>
                             <Link to="/app/configuracoes" style={{ color: 'var(--cor-texto-secundario)', textDecoration: 'none' }}>

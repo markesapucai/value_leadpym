@@ -311,6 +311,24 @@ function DashboardComponent({ onReset }) { // ELE NÃO RECEBE MAIS 'data: initia
     // Renderização condicional para loading, erro ou sem dados
   if (isLoading) return <div className="card"><h2>Carregando sua análise...</h2></div>;
   if (error) return <div className="card error-message"><h2>Erro ao carregar dados</h2><p>{error}</p></div>;
+
+  const { analise, avisos, availableCategories } = analysisData;
+  const isDataEmpty = !isLoading && !error && analise && analise.kpis.receitaTotal === 0;
+
+  if (isDataEmpty) {
+      return (
+          <div className="card empty-state-card" style={{ maxWidth: '600px', textAlign: 'center', padding: '2rem' }}>
+              <h2 style={{marginTop: 0}}>Bem-vindo ao seu Dashboard!</h2>
+              <p>Parece que você ainda não tem nenhum dado financeiro para analisar.</p>
+              <p>Para começar a mágica, faça o seu primeiro upload de extrato.</p>
+
+              <Link to="/app" className="cta-button" style={{textDecoration: 'none', marginTop: '1rem'}}>
+                  Fazer Primeiro Upload
+              </Link>
+          </div>
+      );
+  }
+
   if (!analysisData || !analysisData.analise) {
     return (
       <div className="card">
@@ -321,7 +339,6 @@ function DashboardComponent({ onReset }) { // ELE NÃO RECEBE MAIS 'data: initia
     );
   }
   // Seus dados agora estão em 'analysisData.analise' e 'analysisData.avisos'
-  const { analise, avisos, availableCategories } = analysisData;
 
   const hasUncategorized = analise.transacoesNaoCategorizadas && analise.transacoesNaoCategorizadas.length > 0;
   const isMargemConfigurada = analise.isMargemContribuicaoReal === true; 

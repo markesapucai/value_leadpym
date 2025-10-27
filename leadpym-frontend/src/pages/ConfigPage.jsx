@@ -1,3 +1,4 @@
+/* eslint-disable no-irregular-whitespace */
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import MultiSelectComponent from '../components/MultiSelectComponent';
@@ -76,6 +77,9 @@ function ConfigPage() {
         }
 
         setSuccessMessage(data.msg);
+        setProducts(produtosAtuais =>
+            produtosAtuais.filter(p => p.id !== productId)
+        );
 
     } catch (err) {
         setError(err.message);
@@ -87,7 +91,25 @@ function ConfigPage() {
 
   if (isLoading) return <p>Carregando configurações...</p>;
   if (error) return <p style={{ color: 'red' }}>Erro: {error}</p>;
-
+  if (!isLoading && !error && products.length === 0) {
+        return (
+            <div className="card" style={{ width: '80%', maxWidth: '800px', textAlign: 'center' }}>
+                <Link to="/app" style={{ alignSelf: 'flex-start', marginBottom: '1rem' }}>← Voltar para o Início</Link>
+                <h2>Configuração de Produtos e Custos</h2>
+                <div style={{ 
+                    backgroundColor: 'rgba(74, 222, 128, 0.1)', 
+                    padding: '2rem', 
+                    margin: '2rem 0', 
+                    borderRadius: '8px',
+                    borderLeft: '4px solid var(--cor-sucesso-verde, #4CAF50)' /* Verde sucesso */
+                }}>
+                    <h3 style={{marginTop: 0}}> Tudo Pronto!</h3>
+                    <p>Parabéns! Todos os seus produtos de receita foram configurados com seus custos variáveis.</p>
+                    <p>Sua análise de Margem de Contribuição agora está completa e precisa.</p>
+                </div>
+            </div>
+        );
+      }
   return (
     <div className="card" style={{ width: '80%', maxWidth: '800px' }}>
       <Link to="/app" style={{ alignSelf: 'flex-start', marginBottom: '1rem' }}>← Voltar para o Início</Link>
