@@ -27,7 +27,7 @@ load_dotenv()
 def create_app():
     app = Flask(__name__)
     CORS(app, 
-        origins=["http://localhost:5173", "https://value-leadpym.vercel.app"], # Permite o seu frontend
+        origins="*", # Permite o seu frontend
         methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"], # Permite os métodos necessários
         allow_headers=["Authorization", "Content-Type"], # Permite os cabeçalhos de JWT e JSON
         supports_credentials=True # Permite o envio de cookies/tokens
