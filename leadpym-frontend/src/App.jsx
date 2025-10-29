@@ -9,7 +9,7 @@ import Header from './components/Header';
 import ProtectedLayout from './components/ProtectedLayout';
 
 // Páginas (Com os caminhos corretos)
-import LandingPage from './pages/LandingPage';
+import LandingPage from './pages/landing-page';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import HomePage from './pages/HomePage';       // A página de Upload (image_efb91f.jpg)

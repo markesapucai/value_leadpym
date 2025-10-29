@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import './LandingPage.css'; // Vamos criar este arquivo de CSS
+import './landing-page.css'; // Vamos criar este arquivo de CSS
 import Header from '../components/Header';
 
 // Você pode adicionar ícones da biblioteca react-icons (npm install react-icons)
