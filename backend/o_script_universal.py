@@ -3,8 +3,8 @@ import json
 import re
 import numpy as np
 from extensions import db 
-# --- [CORRETO] A importação de Product não existe mais ---
 from models import CategorizationRule, CategoryType 
+from datetime import timedelta # <--- [NOVA IMPORTAÇÃO]
 try:
     from ai_handler import sugerir_categoria_ia, get_entity_from_ai, gerar_sumario_ia
 except ImportError:
@@ -32,6 +32,7 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
             "percentMargemContribuicao": 0, "pontoDeEquilibrio": 0,
             "ticketMedio": 0, "numVendas": 0
         }
+        # A 'fluxoCaixaDiario' já está vazia, o que é o correto
         return { "kpis": kpis_zerados, "rankingDespesas": [], "topFornecedores": [], "topClientes": [], "alertasVariacao": [], "fluxoCaixaDiario": [], "transacoesNaoCategorizadas": [], "rankingCustosFixos": [] }
     
     # ====================================================================
@@ -53,10 +54,8 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
         
     transacoes_df['Categoria'] = transacoes_df.apply(aplicar_regra, axis=1)
     
-    # --- [CORREÇÃO PANDAS] Corrigido o FutureWarning ---
     transacoes_df['TipoCusto'] = transacoes_df['Categoria'].map(mapa_tipos)
     transacoes_df['TipoCusto'] = transacoes_df['TipoCusto'].fillna('NaoClassificado')
-    # --- [FIM DA CORREÇÃO] ---
     
     transacoes_df = transacoes_df.sort_values(by='Data')
     
@@ -69,7 +68,7 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
     
     receita_total = df_receitas['Valor'].sum()
     despesa_total = despesas['Valor'].sum()
-    lucro_liquido = receita_total + despesa_total
+    lucro_liquido = receita_total + despesa_total # Este é o fluxo líquido do período
 
     entidades_genericas = ['Pix Recebido', 'Desconhecido', 'Descrição Ausente', 'Pix Enviado', 'Doc Recebido', 'Ted Recebida']
     df_vendas_reais = df_receitas[~df_receitas['Entidade'].isin(entidades_genericas)]
@@ -96,30 +95,24 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
     # PASSO 4: CÁLCULO DOS INDICADORES DO DASHBOARD
     # ====================================================================
 
-    # --- [CORREÇÃO] Revertendo a função para a original ---
     def to_sorted_list(series):
         if not series.empty: 
             return series.reset_index().values.tolist()
         return []
-    # --- [FIM DA CORREÇÃO] ---
 
-    # --- Ranking de Despesas ---
+    # --- Rankings e Tops ---
     despesas_ranking = despesas.copy()
     despesas_ranking['Categoria'] = despesas_ranking['Categoria'].fillna('Não Categorizado')
     ranking_despesas_series = despesas_ranking.groupby('Categoria')['Valor'].sum().abs().sort_values(ascending=False).head(5)
     ranking_despesas = to_sorted_list(ranking_despesas_series) 
 
-    # --- Top Fornecedores ---
     df_fornecedores = despesas[despesas['Categoria'] == 'Fornecedores']
     top_fornecedores_series = df_fornecedores.groupby('Entidade')['Valor'].sum().abs().sort_values(ascending=False).head(5)
     top_fornecedores = to_sorted_list(top_fornecedores_series) 
     
-    # --- Top Clientes (Usando o DF filtrado) ---
     top_clientes_series = df_vendas_reais.groupby('Entidade')['Valor'].sum().sort_values(ascending=False).head(5)
     top_clientes = to_sorted_list(top_clientes_series)
 
-    # --- Ranking de Custos Fixos ---
-    print("--- [ANALISE] Usando Mapa de Tipos para Composição de Custos Fixos ---")
     ranking_custos_fixos_series = df_custos_fixos_mapa.groupby('Categoria')['Valor'].sum().abs().sort_values(ascending=False)
     ranking_custos_fixos = to_sorted_list(ranking_custos_fixos_series)
 
@@ -141,22 +134,54 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
                     if variacao > 0.2: alertas_variacao.append(f"⚠️ Gasto com '{categoria}' aumentou {variacao:.0%}.")
                     elif variacao < -0.2: alertas_variacao.append(f"✅ Gasto com '{categoria}' reduziu {abs(variacao):.0%}.")
     
-    # --- Fluxo de Caixa Diário ---
+    # --- Fluxo de Caixa Diário (Histórico) ---
     fluxo_caixa_diario_data = []
     if not transacoes_df.empty:
         fluxo_diario = transacoes_df.groupby(transacoes_df['Data'].dt.date)['Valor'].sum()
         saldo_diario = fluxo_diario.cumsum() + saldo_inicial
         saldo_diario_df = saldo_diario.reset_index()
-        saldo_diario_df.columns = ['data', 'saldo']
-        saldo_diario_df['data'] = pd.to_datetime(saldo_diario_df['data']).dt.strftime('%d/%m')
-        fluxo_caixa_diario_data = saldo_diario_df.to_dict('records')
+        saldo_diario_df.columns = ['data_dt', 'saldo']
+        
+        # --- [NOVO] PASSO 4.5: CÁLCULO DA PROJEÇÃO (BOLA DE CRISTAL) ---
+        
+        # 1. Pega os dados históricos
+        data_final_dt = saldo_diario.index[-1] # A data real (objeto date)
+        saldo_final = saldo_diario.iloc[-1]   # O saldo real final
+        
+        # Formata o histórico para o JSON
+        saldo_diario_df['data'] = pd.to_datetime(saldo_diario_df['data_dt']).dt.strftime('%d/%m')
+        historico_data = saldo_diario_df.drop(columns=['data_dt']).to_dict('records')
+        
+        # 2. Calcula a "taxa de queima/ganho" diária
+        data_min = transacoes_df['Data'].min()
+        data_max = transacoes_df['Data'].max()
+        dias_no_periodo = (data_max - data_min).days + 1
+        
+        # O fluxo líquido diário projetado é o lucro líquido total dividido pelos dias do período
+        fluxo_liquido_diario_projetado = lucro_liquido / dias_no_periodo
+        
+        # 3. Cria a projeção para os próximos 30 dias
+        projecao_data = []
+        for d in range(1, 31): # Loop de 1 a 30
+            nova_data_dt = data_final_dt + timedelta(days=d)
+            novo_saldo = saldo_final + (d * fluxo_liquido_diario_projetado)
+            
+            projecao_data.append({
+                'data': nova_data_dt.strftime('%d/%m'),
+                'saldo_projetado': novo_saldo # Nova chave para a linha pontilhada
+            })
+            
+        # 4. Conecta as linhas: o último ponto real é o primeiro ponto projetado
+        if historico_data:
+            historico_data[-1]['saldo_projetado'] = historico_data[-1]['saldo']
+        
+        # 5. Combina as listas: Histórico + Projeção
+        fluxo_caixa_diario_data = historico_data + projecao_data
+        
+        # --- [FIM DA LÓGICA DE PROJEÇÃO] ---
 
     # --- Lista de Transações (Raw) ---
     raw_transactions_list = transacoes_df.replace({np.nan: None}).to_dict('records')
-    
-    # --- [REMOVIDO] Bloco "Aprendizado e Persistência de Produtos" ---
-    # (O bloco de código que causou o NameError foi totalmente removido daqui)
-    # --- [FIM DA REMOÇÃO] ---
     
     # --- Transações Não Categorizadas (com sugestão da IA) ---
     df_nao_categorizadas = transacoes_df[transacoes_df['Categoria'].isnull()].drop_duplicates(subset=['Entidade'])
@@ -199,7 +224,7 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
         "topFornecedores": top_fornecedores,
         "topClientes": top_clientes,
         "alertasVariacao": alertas_variacao,
-        "fluxoCaixaDiario": fluxo_caixa_diario_data,
+        "fluxoCaixaDiario": fluxo_caixa_diario_data, # <-- Esta chave agora contém os dados combinados
         "transacoesNaoCategorizadas": lista_nao_categorizadas_com_sugestoes,
         "rawTransactions": raw_transactions_list,
         "rankingCustosFixos": ranking_custos_fixos
