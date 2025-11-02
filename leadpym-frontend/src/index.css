@@ -1,60 +1,65 @@
 :root {
-  --cor-fundo-escuro: #1A1A2E;
-  --cor-card: #16213ea4;
-  --cor-primaria-verde: #C4F30A;
-  --cor-texto-claro: #E0E0E0;
-  --cor-texto-titulo: #FFFFFF;
-  --cor-borda: #4f5b99;
+    --cor-fundo-escuro: #1A1A2E;
+    --cor-card: #16213ea4;
+    --cor-primaria-verde: #C4F30A;
+    --cor-texto-claro: #E0E0E0;
+    --cor-texto-titulo: #FFFFFF;
+    --cor-borda: #4f5b99;
 
-  --cor-receita-fundo: #E0F7FA; 
-  --cor-despesa-fundo: #FFEBEE; 
-  --cor-lucro-fundo: #E8F5E9;   
+    --cor-receita-fundo: #E0F7FA;
+    --cor-despesa-fundo: #FFEBEE;
+    --cor-lucro-fundo: #E8F5E9;
 
-  --cor-sucesso-verde: #4CAF50; /* Verde para tendências positivas */
-  --cor-erro-vermelho: #F44336; /* Vermelho para tendências negativas */
-  --cor-texto-principal: #333;  /* Cor para o texto dentro dos cards */
+    --cor-sucesso-verde: #4CAF50;
+    /* Verde para tendências positivas */
+    --cor-erro-vermelho: #F44336;
+    /* Vermelho para tendências negativas */
+    --cor-texto-principal: #333;
+    /* Cor para o texto dentro dos cards */
 
-  --cor-borda-vidro: rgba(224, 224, 224, 0.15);
-  --cor-texto-secundario: #b0b0b0;
-  --cor-card-vidro: rgba(22, 33, 62, 0.65);
+    --cor-borda-vidro: rgba(224, 224, 224, 0.15);
+    --cor-texto-secundario: #b0b0b0;
+    --cor-card-vidro: rgba(22, 33, 62, 0.65);
 }
 
 #root {
-  width: 100%;
-  min-height: 100vh;
-  display: flex; /* Faz o .app-container preencher a altura */
-  flex-direction: column;
+    width: 100%;
+    min-height: 100vh;
+    display: flex;
+    /* Faz o .app-container preencher a altura */
+    flex-direction: column;
 }
 
 body {
-  margin: 0;
-  padding: 0;
-  min-width: 320px;
-  min-height: 100vh;
-  
-  background-image: url('/textura-fundo.jpeg');
-  background-color: var(--cor-fundo-escuro);
-  color: var(--cor-texto-claro);
-  font-family: 'Poppins', sans-serif;
-  
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+    margin: 0;
+    padding: 0;
+    min-width: 320px;
+    min-height: 100vh;
 
-  
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  line-height: 1.2;
+    background-image: url('/textura-fundo.jpeg');
+    background-color: var(--cor-fundo-escuro);
+    color: var(--cor-texto-claro);
+    font-family: 'Poppins', sans-serif;
+
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+
+
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    line-height: 1.2;
 }
 
 .main-header {
     width: 100%;
-    position: sticky;  /* Header fixo no topo */
+    position: sticky;
+    /* Header fixo no topo */
     top: 0;
     z-index: 1000;
     box-sizing: border-box;
-    
+
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -62,51 +67,65 @@ body {
 
     /* --- A CORREÇÃO DE ESTILO --- */
     /* Ele não é verde! Ele é de "vidro", como os cards. */
-    background: var(--cor-card-vidro); /* A cor do vidro (ex: rgba(22, 33, 62, 0.65)) */
-    backdrop-filter: blur(12px); /* O "fosco" */
+    background: var(--cor-card-vidro);
+    /* A cor do vidro (ex: rgba(22, 33, 62, 0.65)) */
+    backdrop-filter: blur(12px);
+    /* O "fosco" */
     -webkit-backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--cor-borda-vidro); /* A borda sutil do vidro */
+    border-bottom: 1px solid var(--cor-borda-vidro);
+    /* A borda sutil do vidro */
 }
 
 /* --- 2. O LOGOTIPO (LeadPym) --- */
 .logo-text {
     font-size: 1.8rem;
     font-weight: 700;
-    color: var(--cor-primaria-verde); /* A cor neon da sua marca! */
-    text-decoration: none; /* Remove o sublinhado do <Link> */
+    color: var(--cor-primaria-verde);
+    /* A cor neon da sua marca! */
+    text-decoration: none;
+    /* Remove o sublinhado do <Link> */
     transition: color 0.3s ease;
 }
+
 .logo-text:hover {
-    color: var(--cor-texto-claro); /* Brilha para branco */
+    color: var(--cor-texto-claro);
+    /* Brilha para branco */
 }
 
 /* --- 3. OS LINKS PADRÃO (Login, Dashboard, Configurações) --- */
 .nav-link {
     font-size: 1rem;
     font-weight: 500;
-    color: var(--cor-texto-claro); /* Texto claro */
-    text-decoration: none; /* Remove o sublinhado */
+    color: var(--cor-texto-claro);
+    /* Texto claro */
+    text-decoration: none;
+    /* Remove o sublinhado */
     padding: 0.5rem 1rem;
     border-radius: 6px;
     transition: all 0.3s ease;
-    
+
     /* Importante para o <button> "Sair" se parecer com um link */
     background: none;
     border: none;
     cursor: pointer;
-    font-family: 'Poppins', sans-serif; /* Garante a mesma fonte */
+    font-family: 'Poppins', sans-serif;
+    /* Garante a mesma fonte */
 }
+
 .nav-link:hover {
-    background-color: rgba(255, 255, 255, 0.1); /* Brilho sutil no "vidro" */
+    background-color: rgba(255, 255, 255, 0.1);
+    /* Brilho sutil no "vidro" */
     color: var(--cor-texto-claro);
 }
 
 /* --- 4. O BOTÃO DE AÇÃO (Começar Agora) --- */
 .nav-button {
     background-color: var(--cor-primaria-verde);
-    color: var(--cor-fundo-escuro) !important; /* Texto escuro no botão neon */
+    color: var(--cor-fundo-escuro) !important;
+    /* Texto escuro no botão neon */
     font-weight: bold;
 }
+
 .nav-button:hover {
     background-color: var(--cor-texto-claro);
     color: var(--cor-fundo-escuro) !important;
@@ -118,181 +137,196 @@ body {
     /* Herda de .nav-link, mas mudamos a cor para "perigo" */
     color: var(--cor-erro-vermelho, #F44336);
 }
+
 .logout-button:hover {
-    background-color: rgba(244, 67, 54, 0.1); /* Fundo vermelho sutil */
+    background-color: rgba(244, 67, 54, 0.1);
+    /* Fundo vermelho sutil */
     color: var(--cor-erro-vermelho, #F44336);
 }
 
 /* 3. O Contêiner do Conteúdo Principal (Onde as páginas são renderizadas) */
 .main-content-app {
     width: 100%;
-    flex-grow: 1; /* Ocupa o espaço vertical */
-    padding: 2rem; /* Cria o "respiro" */
+    flex-grow: 1;
+    /* Ocupa o espaço vertical */
+    padding: 2rem;
+    /* Cria o "respiro" */
     box-sizing: border-box;
-    
+
     /* Centraliza o conteúdo (cards de login/dashboard) */
     display: flex;
     flex-direction: column;
-    align-items: center; 
+    align-items: center;
 }
 
 /* 2. O Layout "LANDING PAGE" (Largo e sem padding) */
 .main-content-landing {
     width: 100%;
-    flex-grow: 1; /* Ocupa o espaço vertical */
-    padding: 0;   /* SEM PADDING */
+    flex-grow: 1;
+    /* Ocupa o espaço vertical */
+    padding: 0;
+    /* SEM PADDING */
     box-sizing: border-box;
-    
+
     display: flex;
     flex-direction: column;
     /* SEM align-items: center (deixa esticar 100% da largura) */
 }
 
-h1, h2, h3, h4 {
-  color: var(--cor-texto-titulo);
+h1,
+h2,
+h3,
+h4 {
+    color: var(--cor-texto-titulo);
 }
 
 .card {
-  padding: 2em;
-  border-radius: 12px;
-  background-color: var(--cor-card);
-  border: 1px solid var(--cor-borda);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+    padding: 2em;
+    border-radius: 12px;
+    background-color: var(--cor-card);
+    border: 1px solid var(--cor-borda);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
 }
 
 button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  background-color: var(--cor-primaria-verde);
-  color: var(--cor-fundo-escuro);
-  cursor: pointer;
-  transition: all 0.25s;
-  font-weight: bold;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    padding: 0.6em 1.2em;
+    font-size: 1em;
+    font-weight: 500;
+    font-family: inherit;
+    background-color: var(--cor-primaria-verde);
+    color: var(--cor-fundo-escuro);
+    cursor: pointer;
+    transition: all 0.25s;
+    font-weight: bold;
 }
 
 button:hover {
-  filter: brightness(1.1);
-  box-shadow: 0 0 15px var(--cor-primaria-verde);
+    filter: brightness(1.1);
+    box-shadow: 0 0 15px var(--cor-primaria-verde);
 }
 
 button:disabled {
-  background-color: #555;
-  color: #888;
-  cursor: not-allowed;
-  box-shadow: none;
+    background-color: #555;
+    color: #888;
+    cursor: not-allowed;
+    box-shadow: none;
 }
 
 input[type="file"] {
-  border: 1px dashed var(--cor-borda);
-  padding: 1rem;
-  border-radius: 8px;
-  margin: 1rem 0;
-  width: 100%;
+    border: 1px dashed var(--cor-borda);
+    padding: 1rem;
+    border-radius: 8px;
+    margin: 1rem 0;
+    width: 100%;
 }
 
-input[type="number"], select {
-  padding: 0.5rem;
-  border-radius: 6px;
-  border: 1px solid var(--cor-borda);
-  background-color: rgba(255, 255, 255, 0.1); 
-  color: var(--cor-texto-claro);
-  margin-left: 10px;
+input[type="number"],
+select {
+    padding: 0.5rem;
+    border-radius: 6px;
+    border: 1px solid var(--cor-borda);
+    background-color: rgba(255, 255, 255, 0.1);
+    color: var(--cor-texto-claro);
+    margin-left: 10px;
 }
 
 hr {
-  border: none;
-  border-top: 1px solid var(--cor-borda);
-  margin: 2rem 0;
+    border: none;
+    border-top: 1px solid var(--cor-borda);
+    margin: 2rem 0;
 }
 
 .app-container {
     display: flex;
-    flex-direction: column; /* FORÇA O EMPILHAMENTO: Header em cima, Main embaixo */
-    min-height: 100vh;     /* Garante que o app ocupe a tela inteira */
+    flex-direction: column;
+    /* FORÇA O EMPILHAMENTO: Header em cima, Main embaixo */
+    min-height: 100vh;
+    /* Garante que o app ocupe a tela inteira */
 }
 
 
 .dashboard-section-black {
-  background-color: #6d7ca53b; /* Fundo azul escuro com 75% de opacidade */
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px); /* Para o Safari */
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  padding: 1.5rem;
-  margin-bottom: 2rem;
-  width: 100%;
-  box-sizing: border-box;
+    background-color: #6d7ca53b;
+    /* Fundo azul escuro com 75% de opacidade */
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    /* Para o Safari */
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    padding: 1.5rem;
+    margin-bottom: 2rem;
+    width: 100%;
+    box-sizing: border-box;
 
 }
 
 .dashboard-section-white {
-  background: rgba(212, 212, 212, 0.514); /* fundo translúcido */
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border: 2px solid rgba(255, 255, 255, 0.25);
-  border-radius: 16px;
-  padding: 2rem;
-  box-sizing: border-box;
+    background: rgba(212, 212, 212, 0.514);
+    /* fundo translúcido */
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border: 2px solid rgba(255, 255, 255, 0.25);
+    border-radius: 16px;
+    padding: 2rem;
+    box-sizing: border-box;
 
-  /* Centralização */
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  line-height: 1.2;
+    /* Centralização */
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    line-height: 1.2;
 
-  /* Estilo adicional */
-  color: #f5f5f7;
-  text-align: center;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-  transition: transform 0.2s ease, box-shadow 0.3s ease;
+    /* Estilo adicional */
+    color: #f5f5f7;
+    text-align: center;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    transition: transform 0.2s ease, box-shadow 0.3s ease;
 }
 
 .dashboard-section-white:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+    transform: translateY(-4px);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
 }
 
 .dashboard-section-white h2,
 .dashboard-section-white p {
-  margin: 0;
-  margin-top: 0;
-  margin-bottom: 0;
+    margin: 0;
+    margin-top: 0;
+    margin-bottom: 0;
 }
 
 .error-message {
-  background-color: rgba(255, 82, 82, 0.2);
-  color: #ffcdd2;
-  padding: 1rem;
-  border-radius: 8px;
-  border: 1px solid #e57373;
-  margin-bottom: 2rem;
-  max-width: 400px;
-  text-align: center;
+    background-color: rgba(255, 82, 82, 0.2);
+    color: #ffcdd2;
+    padding: 1rem;
+    border-radius: 8px;
+    border: 1px solid #e57373;
+    margin-bottom: 2rem;
+    max-width: 400px;
+    text-align: center;
 }
 
 .success-message {
-  background-color: rgba(102, 187, 106, 0.2);
-  color: #c8e6c9;
-  padding: 1rem;
-  border-radius: 8px;
-  border: 1px solid #81c784;
-  margin-bottom: 2rem;
-  max-width: 400px;
-  text-align: center;
+    background-color: rgba(102, 187, 106, 0.2);
+    color: #c8e6c9;
+    padding: 1rem;
+    border-radius: 8px;
+    border: 1px solid #81c784;
+    margin-bottom: 2rem;
+    max-width: 400px;
+    text-align: center;
 }
 
 .logout-button {
-  position: absolute;
-  top: 20px;
-  right: 20px;
-  background: transparent;
-  border: 1px solid var(--cor-borda);
-  color: var(--cor-texto-secundario);
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    background: transparent;
+    border: 1px solid var(--cor-borda);
+    color: var(--cor-texto-secundario);
 }
 
 /* Em: src/index.css (ou seu arquivo CSS global) */
@@ -313,10 +347,27 @@ hr {
     border-bottom: 1px solid #e0e0e0;
 }
 
-.categoria-entidade { font-weight: bold; flex-basis: 25%; }
-.categoria-valor { flex-basis: 15%; color: var(--cor-erro-vermelho, #F44336); }
-.categoria-descricao { flex-basis: 35%; font-size: 0.9em; color: #666; }
-.categoria-select-wrapper { flex-basis: 25%; display: flex; align-items: center; }
+.categoria-entidade {
+    font-weight: bold;
+    flex-basis: 25%;
+}
+
+.categoria-valor {
+    flex-basis: 15%;
+    color: var(--cor-erro-vermelho, #F44336);
+}
+
+.categoria-descricao {
+    flex-basis: 35%;
+    font-size: 0.9em;
+    color: #666;
+}
+
+.categoria-select-wrapper {
+    flex-basis: 25%;
+    display: flex;
+    align-items: center;
+}
 
 .categoria-select {
     width: 100%;
@@ -332,8 +383,15 @@ hr {
 }
 
 @keyframes sparkle {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.3; }
+
+    0%,
+    100% {
+        opacity: 1;
+    }
+
+    50% {
+        opacity: 0.3;
+    }
 }
 
 .bulk-save-button {
@@ -355,8 +413,10 @@ hr {
 }
 
 .sumario-ia-container {
-    background-color: var(--cor-fundo-preto, #1c1c1e); /* Fundo escuro */
-    color: #f5f5f7; /* Texto claro */
+    background-color: var(--cor-fundo-preto, #1c1c1e);
+    /* Fundo escuro */
+    color: #f5f5f7;
+    /* Texto claro */
     padding: 25px;
     border-radius: 8px;
     margin-top: 2rem;
@@ -365,7 +425,8 @@ hr {
 
 .sumario-ia-container h3,
 .sumario-ia-container strong {
-    color: var(--cor-primaria, #00bfff); /* Cor de destaque para títulos */
+    color: var(--cor-primaria, #00bfff);
+    /* Cor de destaque para títulos */
     margin-top: 0;
 }
 
@@ -391,6 +452,7 @@ hr {
     color: var(--cor-erro-vermelho, #F44336);
     font-weight: bold;
 }
+
 .sumario-ia-error small {
     color: #888;
 }
@@ -407,34 +469,38 @@ hr {
     font-weight: bold;
     transition: background-color 0.3s ease;
 }
+
 .report-button:hover {
     background-color: #009ecc;
 }
+
 .report-button:disabled {
     background-color: #555;
     cursor: not-allowed;
 }
+
 /* Em: src/index.css */
 
 .report-prereq-warning {
-    background-color: rgba(255, 235, 59, 0.1); /* Um amarelo-alerta suave */
+    background-color: rgba(255, 235, 59, 0.1);
+    /* Um amarelo-alerta suave */
     border: 1px solid rgba(255, 235, 59, 0.4);
     border-radius: 5px;
     padding: 10px 15px;
     font-size: 0.9em;
-    max-width: 350px; 
+    max-width: 350px;
 }
 
 .report-prereq-warning p {
     margin: 0 0 10px 0;
     font-weight: bold;
-    color: #FFF; 
+    color: #FFF;
 }
 
 .report-prereq-warning ul {
     margin: 0;
     padding-left: 20px;
-    color: #DDD; 
+    color: #DDD;
 }
 
 .report-prereq-warning li {
@@ -453,26 +519,31 @@ hr {
 
     /* --- 1. O HEADER --- */
     .main-header {
-        flex-direction: column; /* Empilha o Logo e a Navegação */
+        flex-direction: column;
+        /* Empilha o Logo e a Navegação */
         gap: 1rem;
-        padding: 1rem; /* Menos padding no celular */
+        padding: 1rem;
+        /* Menos padding no celular */
     }
 
     /* O <nav> é o container dos links */
     .main-header nav {
         display: flex;
-        flex-wrap: wrap; /* Deixa os botões quebrarem a linha se precisar */
+        flex-wrap: wrap;
+        /* Deixa os botões quebrarem a linha se precisar */
         justify-content: center;
         gap: 0.5rem;
     }
 
     .logo-text {
-        font-size: 1.5rem; /* Um pouco menor no celular */
+        font-size: 1.5rem;
+        /* Um pouco menor no celular */
     }
 
     /* --- 2. O LAYOUT DO APP (Login, Dashboard, etc) --- */
     .main-content-app {
-        padding: 1rem; /* Menos padding nos cards de login/dashboard */
+        padding: 1rem;
+        /* Menos padding nos cards de login/dashboard */
     }
 
     /* --- 3. O LAYOUT DA LANDING PAGE --- */
@@ -488,9 +559,57 @@ hr {
     /* --- ADICIONE ISTO --- */
     /* Assumindo que seu card de Login/Registro tem esta classe */
     .card {
-        width: 100%; /* Ocupa 100% da largura do .main-content-app */
-        max-width: 400px; /* Garante que não fique GIGANTE */
-        padding: 1.5rem; /* Menos padding no celular */
+        width: 100%;
+        /* Ocupa 100% da largura do .main-content-app */
+        max-width: 400px;
+        /* Garante que não fique GIGANTE */
+        padding: 1.5rem;
+        /* Menos padding no celular */
         box-sizing: border-box;
     }
+}
+
+/* --- CSS para o Tooltip do KPI Card --- */
+.kpi-tooltip {
+    position: absolute;
+    top: 10px;
+    right: 15px;
+    background-color: rgba(0, 0, 0, 0.2);
+    color: white;
+    border-radius: 50%;
+    width: 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.8rem;
+    font-weight: bold;
+    cursor: help;
+    z-index: 10;
+}
+
+.kpi-tooltip .kpi-tooltip-text {
+    visibility: hidden;
+    width: 220px;
+    background-color: #333;
+    color: #fff;
+    text-align: center;
+    border-radius: 6px;
+    padding: 8px;
+    position: absolute;
+    z-index: 11;
+    bottom: 150%;
+    /* Posiciona acima do ícone */
+    left: 50%;
+    margin-left: -110px;
+    /* Metade da largura para centralizar */
+    opacity: 0;
+    transition: opacity 0.3s;
+    font-size: 0.85rem;
+    font-weight: normal;
+}
+
+.kpi-tooltip:hover .kpi-tooltip-text {
+    visibility: visible;
+    opacity: 1;
 }

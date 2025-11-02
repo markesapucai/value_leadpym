@@ -1,22 +1,31 @@
 import React, { useState, useEffect } from 'react';
+// import { Link } from 'react-router-dom'; // (Corretamente removido)
 import HorizontalBarChart from '../components/HorizontalBarChart';
 import LineChartComponent from '../components/LineChartComponent';
-import LucratividadeProduto from '../components/LucratividadeProduto';
+// import LucratividadeProduto from '../components/LucratividadeProduto'; // (Não é mais usado)
 import { toast } from 'react-toastify';
 import CategoriaLinha from '../components/CategoriaLinha';
 //import SumarioIA from './SumarioIA';
 
 // ====================================================================
-// 2. Funções Auxiliares (permanecem iguais)
+// 2. Funções Auxiliares (Sem alterações)
 // ====================================================================
 const formatarMoeda = (valor) => {
   if (typeof valor !== 'number') return 'R$ 0,00';
   return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 };
 
+// --- [ATUALIZADO] ---
+// Esta função agora é usada pelo novo widget de Custos Fixos
 const renderRankingList = (rankingData) => {
   if (!rankingData || rankingData.length === 0) return <li>Nenhuma informação encontrada.</li>;
-  return rankingData.map(([item, valor]) => <li key={item}>{item}: {formatarMoeda(valor)}</li>);
+  // A 'rankingData' agora pode ser [[item, valor]] ou [{name: item, valor: valor}]
+  // Vamos unificar
+  return rankingData.map((item, index) => {
+    const name = item.name || item[0]; // Pega 'name' se for objeto, ou item[0] se for array
+    const value = item.valor || item[1]; // Pega 'valor' se for objeto, ou item[1] se for array
+    return <li key={name || index}>{name}: {formatarMoeda(value)}</li>;
+  });
 };
 
 const renderAlertasList = (alertas) => {
@@ -33,25 +42,24 @@ const PercentageChange = ({ value, type }) => {
   if (value === null || typeof value === 'undefined') {
     return null;
   }
-
-  let isPositiveTrend; // Indica se a tendência é "boa" (verde) ou "ruim" (vermelha)
-
+  let isPositiveTrend; 
   switch (type) {
     case 'receita':
     case 'lucro':
-      isPositiveTrend = value >= 0; // Aumento é bom
+    case 'margem': 
+    case 'ticket': 
+      isPositiveTrend = value >= 0;
       break;
     case 'despesa':
-      isPositiveTrend = value < 0; // Redução é boa (negativo)
+    case 'breakeven': 
+      isPositiveTrend = value < 0;
       break;
     default:
-      isPositiveTrend = value >= 0; // Padrão: aumento é bom
+      isPositiveTrend = value >= 0; 
   }
-
   const color = isPositiveTrend ? 'var(--cor-sucesso-verde)' : 'var(--cor-erro-vermelho)';
   const sign = value >= 0 ? '+' : '';
   const formattedValue = `${sign}${(value * 100).toFixed(0)}%`;
-
   return (
     <span style={{ color, fontSize: '1rem', fontWeight: 'bold', marginLeft: '10px' }}>
       {formattedValue}
@@ -59,35 +67,43 @@ const PercentageChange = ({ value, type }) => {
   );
 };
 
-// ====================================================================
-// --- COMPONENTE 2: O CARD DE KPI INTELIGENTE (AGORA COM CORES BASE) ---
-// ====================================================================
-const KpiCard = ({ title, kpiData, type }) => { // type: 'receita', 'despesa', 'lucro'
-  const { current, change } = kpiData || { current: 0, change: null };
 
+const KpiCard = ({ title, kpiData, type, unit = 'currency', description }) => { 
+  const { current, change } = kpiData || { current: 0, change: null };
   let backgroundColor;
   switch (type) {
     case 'receita':
-      backgroundColor = 'var(--cor-receita-fundo)'; // Sua cor de fundo para receita
+    case 'ticket': 
+      backgroundColor = 'var(--cor-receita-fundo)'; 
       break;
     case 'despesa':
-      backgroundColor = 'var(--cor-despesa-fundo)'; // Sua cor de fundo para despesa
+    case 'breakeven': 
+      backgroundColor = 'var(--cor-despesa-fundo)'; 
       break;
     case 'lucro':
-      backgroundColor = 'var(--cor-lucro-fundo)'; // Sua cor de fundo para lucro
+    case 'margem': 
+      backgroundColor = 'var(--cor-lucro-fundo)';
       break;
     default:
-      backgroundColor = 'var(--cor-card-padrao)'; // Cor padrão
+      backgroundColor = 'var(--cor-card-padrao)';
   }
-
+  const formattedCurrent = unit === 'percent'
+    ? `${(current || 0).toFixed(1)}%`
+    : formatarMoeda(current);
   return (
-    <div className="dashboard-section-white" style={{ backgroundColor }}> {/* Aplicando a cor de fundo */}
+    <div className="dashboard-section-white" style={{ backgroundColor, position: 'relative' }}> 
+      {description && (
+        <span className="kpi-tooltip">
+          ?
+          <span className="kpi-tooltip-text">{description}</span>
+        </span>
+      )}
       <h3 style={{ fontSize: '1.5rem', margin: '0 0 10px 0', color: 'var(--cor-texto-principal)' }}>{title}</h3>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <p style={{ fontSize: '1.5rem', fontWeight: 'bold', margin: 0, color: 'var(--cor-texto-principal)' }}>
-          {formatarMoeda(current)}
+          {formattedCurrent}
         </p>
-        <PercentageChange value={change} type={type} /> {/* Passando o 'type' para o PercentageChange */}
+        <PercentageChange value={change} type={type} />
       </div>
     </div>
   );
@@ -96,7 +112,6 @@ const KpiCard = ({ title, kpiData, type }) => { // type: 'receita', 'despesa', '
 
 const TransactionModal = ({ isOpen, onClose, transactions, category }) => {
   if (!isOpen) return null;
-
   return (
     <div className="modal-overlay">
       <div className="modal-content">
@@ -126,10 +141,11 @@ const TransactionModal = ({ isOpen, onClose, transactions, category }) => {
     </div>
   );
 };
+
 // ====================================================================
-// 3. O Componente "Pai" (DashboardComponent) agora tem toda a lógica
+// 3. O Componente "Pai" (DashboardComponent)
 // ====================================================================
-function DashboardComponent({ onReset }) { // ELE NÃO RECEBE MAIS 'data: initialData'
+function DashboardComponent({ onReset }) { 
   const [analysisData, setAnalysisData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -141,11 +157,9 @@ function DashboardComponent({ onReset }) { // ELE NÃO RECEBE MAIS 'data: initia
   
   const [isReportLoading, setIsReportLoading] = useState(false);
 
-  // Estados para a lógica de "Salvar em Lote" que já funciona
   const [categorizationError, setCategorizationError] = useState(null);
   const [pendingCategorizations, setPendingCategorizations] = useState({});
 
-  // Efeito que busca os dados quando o componente monta ou o período muda
   useEffect(() => {
     const fetchDashboardData = async () => {
       setIsLoading(true);
@@ -164,16 +178,15 @@ function DashboardComponent({ onReset }) { // ELE NÃO RECEBE MAIS 'data: initia
         if (!response.ok) throw new Error(data.msg || 'Falha ao buscar dados.');
         setAnalysisData(data);
         if (data.analise && data.analise.transacoesNaoCategorizadas) {
-                    const initialSuggestions = {};
-                    data.analise.transacoesNaoCategorizadas.forEach(transacao => {
-                        // Se a IA sugeriu algo, já adicionamos à nossa lista de "pendências"
-                        if (transacao.suggestedCategory) {
-                            initialSuggestions[transacao.Entidade] = transacao.suggestedCategory;
-                        }
-                    });
-                    setPendingCategorizations(initialSuggestions);
-                    console.log("Sugestões da IA pré-populadas:", initialSuggestions);
+            const initialSuggestions = {};
+            data.analise.transacoesNaoCategorizadas.forEach(transacao => {
+                if (transacao.suggestedCategory) {
+                    initialSuggestions[transacao.Entidade] = transacao.suggestedCategory;
                 }
+            });
+            setPendingCategorizations(initialSuggestions);
+            console.log("Sugestões da IA pré-populadas:", initialSuggestions);
+        }
       } catch (err) {
         setError(err.message);
         toast.error(err.message);
@@ -182,36 +195,30 @@ function DashboardComponent({ onReset }) { // ELE NÃO RECEBE MAIS 'data: initia
       }
     };
     fetchDashboardData();
-  }, [selectedPeriod, categoryFilter]); // Roda de novo se 'selectedPeriod' mudar
+  }, [selectedPeriod, categoryFilter]); 
 
   const handleBarClick = (categoryName) => {
     if (!analysisData || !analysisData.analise || !analysisData.analise.rawTransactions) {
       toast.warn("Dados de transação não estão disponíveis para detalhamento.");
       return;
     }
-
-    // Filtra a lista completa de transações para encontrar apenas as da categoria clicada
     const transactionsForCategory = analysisData.analise.rawTransactions.filter(t => {
-      // Lida com o caso de "Não Categorizado"
       if (categoryName === 'Não Categorizado') {
-        return !t.Categoria; // Pega transações onde a categoria é nula ou vazia
+        return !t.Categoria; 
       }
-      return t.Categoria === categoryName;
+      return t.Categoria === categoryName; 
     });
-
-    // A MÁGICA: Agora estamos usando as ferramentas!
     setModalContent({
       transactions: transactionsForCategory,
       category: categoryName
     });
-    setIsModalOpen(true); // Abre o modal
+    setIsModalOpen(true); 
   };
 
-  // As funções de salvar em lote continuam aqui, mas agora usam 'setAnalysisData'
   const handleCategorySelectionChange = (entidade, categoria) => {
     setPendingCategorizations(prev => ({ ...prev, [entidade]: categoria }));
   };
-
+  
   const handleBulkSaveRules = async () => {
     const token = localStorage.getItem('authToken');
     const rulesToSave = Object.entries(pendingCategorizations)
@@ -220,10 +227,9 @@ function DashboardComponent({ onReset }) { // ELE NÃO RECEBE MAIS 'data: initia
       .map(([entidade, categoria]) => ({ entidade: entidade, categoria: categoria }));
 
     if (rulesToSave.length === 0) {
-        toast.info("Nenhuma nova categoria foi selecionada para salvar.");
-        return;
+      toast.info("Nenhuma nova categoria foi selecionada para salvar.");
+      return;
     }
-
     try {
       const response = await fetch('http://127.0.0.1:5000/api/bulk-save-rules', {
         method: 'POST',
@@ -232,124 +238,95 @@ function DashboardComponent({ onReset }) { // ELE NÃO RECEBE MAIS 'data: initia
           'Authorization': `Bearer ${token}`
         }, body: JSON.stringify({ rules: rulesToSave })
       });
-
       const data = await response.json();
       if (!response.ok) throw new Error(data.msg || "Erro ao salvar regras.");
-        
       toast.success(data.msg);
-
       setPendingCategorizations({});
-
-      // Atualiza o estado local para remover os itens
       if (selectedPeriod === 'this_month') {
-            setSelectedPeriod('this_month_refresh'); 
-            setTimeout(() => setSelectedPeriod('this_month'), 0);
-        } else {
-            setSelectedPeriod('this_month');
-        }
-
+          setSelectedPeriod('this_month_refresh'); 
+          setTimeout(() => setSelectedPeriod('this_month'), 0);
+      } else {
+          setSelectedPeriod('this_month');
+      }
     } catch (error) {
       toast.error(error.message);
       setCategorizationError(error.message);
     }
   };
 
-
   const handleGenerateReport = async () => {
-        // 1. Iniciar o loading e informar o usuário via toast
-        setIsReportLoading(true);
-        toast.info("Gerando seu relatório... A IA pode levar alguns segundos.");
-        
-        const token = localStorage.getItem('authToken');
-        
-        try {
-            const response = await fetch('http://127.0.0.1:5000/api/generate-report', {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ period: selectedPeriod }) // Envia o período atual
-            });
-            
-            const data = await response.json();
-            
-            if (!response.ok) {
-                toast.error(data.msg || "Erro ao gerar relatório.");
-                throw new Error(data.msg || "Erro ao gerar relatório.");
-            }
-            
-            const reportText = data.report_text;
-            
-            // 2. Lógica para DOWNLOAD do arquivo TXT/MD
-            const blob = new Blob([reportText], { type: 'text/plain;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            
-            // Gera um nome de arquivo
-            const fileName = `Relatorio_Financeiro_LeadPym_${selectedPeriod}_${new Date().toLocaleDateString('pt-BR').replace(/\//g, '-')}.md`;
-            
-            link.href = url;
-            link.download = fileName; // O nome do arquivo para download
-            
-            // Simula o clique para iniciar o download
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(url); // Libera o objeto URL
-
-            toast.success("Relatório gerado e download iniciado com sucesso!");
-            
-        } catch (err) {
-            // O erro já foi reportado pelo toast
-            console.error(err);
-        } finally {
-            setIsReportLoading(false);
-        }
-    };
+      setIsReportLoading(true);
+      toast.info("Gerando seu relatório... A IA pode levar alguns segundos.");
+      const token = localStorage.getItem('authToken');
+      try {
+          const response = await fetch('http://127.0.0.1:5000/api/generate-report', {
+              method: 'POST',
+              headers: {
+                  'Authorization': `Bearer ${token}`,
+                  'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({ period: selectedPeriod }) 
+          });
+          const data = await response.json();
+          if (!response.ok) {
+              toast.error(data.msg || "Erro ao gerar relatório.");
+              throw new Error(data.msg || "Erro ao gerar relatório.");
+          }
+          const reportText = data.report_text;
+          const blob = new Blob([reportText], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          const fileName = `Relatorio_Financeiro_LeadPym_${selectedPeriod}_${new Date().toLocaleDateString('pt-BR').replace(/\//g, '-')}.md`;
+          link.href = url;
+          link.download = fileName; 
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url); 
+          toast.success("Relatório gerado e download iniciado com sucesso!");
+      } catch (err) {
+          console.error(err);
+      } finally {
+          setIsReportLoading(false);
+      }
+  };
     
-    // Renderização condicional para loading, erro ou sem dados
+  // Lógica de Loading e Erro (sem o "isDataEmpty")
   if (isLoading) return <div className="card"><h2>Carregando sua análise...</h2></div>;
   if (error) return <div className="card error-message"><h2>Erro ao carregar dados</h2><p>{error}</p></div>;
-
-  const { analise, avisos, availableCategories } = analysisData;
-  const isDataEmpty = !isLoading && !error && analise && analise.kpis.receitaTotal === 0;
-
-  if (isDataEmpty) {
-      return (
-          <div className="card empty-state-card" style={{ maxWidth: '600px', textAlign: 'center', padding: '2rem' }}>
-              <h2 style={{marginTop: 0}}>Bem-vindo ao seu Dashboard!</h2>
-              <p>Parece que você ainda não tem nenhum dado financeiro para analisar.</p>
-              <p>Para começar a mágica, faça o seu primeiro upload de extrato.</p>
-
-              <Link to="/app" className="cta-button" style={{textDecoration: 'none', marginTop: '1rem'}}>
-                  Fazer Primeiro Upload
-              </Link>
-          </div>
-      );
-  }
-
+  
   if (!analysisData || !analysisData.analise) {
     return (
       <div className="card">
         <h2>Nenhuma transação encontrada</h2>
         <p>Não há dados para o período selecionado. Tente fazer um upload.</p>
-        <button onClick={onReset}>Fazer Novo Upload</button>
+        <button onClick={onReset}>Analisar Novo Arquivo</button>
       </div>
     );
   }
-  // Seus dados agora estão em 'analysisData.analise' e 'analysisData.avisos'
+
+  // Se chegamos aqui, 'analysisData.analise' existe.
+  const { analise, avisos, availableCategories } = analysisData;
 
   const hasUncategorized = analise.transacoesNaoCategorizadas && analise.transacoesNaoCategorizadas.length > 0;
-  const isMargemConfigurada = analise.isMargemContribuicaoReal === true; 
+  
+  // --- [ATUALIZADO] ---
+  // A verificação de 'isMargemConfigurada' agora olha para o Ponto de Equilíbrio
+  // Se o PE for > 0, significa que a configuração foi feita.
+  const isBreakevenConfigurado = analise.kpis.pontoDeEquilibrio.current > 0 || analise.kpis.percentMargemContribuicao.current !== 0; 
+  // --- [FIM DA ATUALIZAÇÃO] ---
+
   const isButtonLoading = isReportLoading;
-  const canGenerateReport = !hasUncategorized && isMargemConfigurada && !isButtonLoading;
+  const canGenerateReport = !hasUncategorized && isBreakevenConfigurado && !isButtonLoading;
 
-  const calcularTotalAssinaturas = (assinaturas) => {
-    if (!assinaturas || assinaturas.length === 0) return 0;
-    return assinaturas.reduce((total, [, valor]) => total + valor, 0);
-  };
+  // --- [REMOVIDO] ---
+  // const calcularTotalAssinaturas = ... (não é mais necessário)
+  // --- [FIM DA REMOÇÃO] ---
 
+
+  // ====================================================================
+  // --- [RENDER PRINCIPAL] ---
+  // ====================================================================
   return (
     <div className="card" style={{ minWidth: '800px', maxWidth: '1200px', width: '100%' }}>
       <TransactionModal
@@ -359,6 +336,7 @@ function DashboardComponent({ onReset }) { // ELE NÃO RECEBE MAIS 'data: initia
         category={modalContent.category}
       />
 
+      {/* Filtros e Logo (sem alterações) */}
       <div style={{
         marginBottom: '1rem', textAlign: 'right',
         display: 'flex',
@@ -408,87 +386,122 @@ function DashboardComponent({ onReset }) { // ELE NÃO RECEBE MAIS 'data: initia
         </div>
       )}
 
-      {!analise ? (
-        <div><h2>Falha na Análise</h2><p>Não foi possível gerar o dashboard.</p></div>
-      ) : (
-        <>
-          {analise.alertasVariacao && analise.alertasVariacao.length > 0 && (
-            <div style={{ textAlign: 'left', border: '1px solid #4a47fd71', padding: '1rem', borderRadius: '8px', marginBottom: '2rem' }}>
-              <h3>💡 Insights e Alertas Proativos</h3>
-              <ul>{renderAlertasList(analise.alertasVariacao)}</ul>
-            </div>
-          )}
-
-          <h2>Dashboard de Análise</h2>
-          <div style={{ display: 'flex', justifyContent: 'space-around', margin: '1rem 0', gap: '1rem' }}>
-            <KpiCard title="Receita Total" kpiData={analise.kpis.receitaTotal} type="receita" />
-            <KpiCard title="Despesa Total" kpiData={analise.kpis.despesaTotal} type="despesa" />
-            <KpiCard title="Lucro Líquido" kpiData={analise.kpis.lucroLiquido} type="lucro" />
+      <>
+        {analise.alertasVariacao && analise.alertasVariacao.length > 0 && (
+          <div style={{ textAlign: 'left', border: '1px solid #4a47fd71', padding: '1rem', borderRadius: '8px', marginBottom: '2rem' }}>
+            <h3>💡 Insights e Alertas Proativos</h3>
+            <ul>{renderAlertasList(analise.alertasVariacao)}</ul>
           </div>
-          <hr />
+        )}
 
-          <div className="dashboard-section-black" style={{ textAlign: 'left', width: '100%', marginBottom: '2rem' }}>
-            <h3>Visão Geral do Fluxo de Caixa Diário</h3>
-            <LineChartComponent data={analise.fluxoCaixaDiario} />
+        <h2>Dashboard de Análise</h2>
+        {/* Fileira 1: KPIs Financeiros (Existente) */}
+        <div style={{ display: 'flex', justifyContent: 'space-around', margin: '1rem 0', gap: '1rem' }}>
+          <KpiCard title="Receita Total" kpiData={analise.kpis.receitaTotal} type="receita" />
+          <KpiCard title="Despesa Total" kpiData={analise.kpis.despesaTotal} type="despesa" />
+          <KpiCard title="Lucro Líquido" kpiData={analise.kpis.lucroLiquido} type="lucro" />
+        </div>
+
+        {/* Fileira 2: KPIs Estratégicos (Existente) */}
+        <div style={{ display: 'flex', justifyContent: 'space-around', margin: '1rem 0', gap: '1rem' }}>
+          <KpiCard 
+            title="Ponto de Equilíbrio" 
+            kpiData={analise.kpis.pontoDeEquilibrio} 
+            type="breakeven" 
+            unit="currency"
+            description="O faturamento mínimo necessário para cobrir todos os seus custos (fixos e variáveis) e não ter prejuízo."
+          />
+          <KpiCard 
+            title="% Margem Contrib." 
+            kpiData={analise.kpis.percentMargemContribuicao} 
+            type="margem" 
+            unit="percent"
+            description="O percentual de cada venda que sobra após subtrair os custos variáveis. É o 'fôlego' da sua empresa."
+          />
+          <KpiCard 
+            title="Ticket Médio" 
+            kpiData={analise.kpis.ticketMedio} 
+            type="ticket" 
+            unit="currency"
+            description="O valor médio que cada cliente gasta por transação de venda."
+          />
+        </div>
+
+        <hr />
+
+        {/* Gráfico de Fluxo de Caixa (sem alterações) */}
+        <div className="dashboard-section-black" style={{ textAlign: 'left', width: '100%', marginBottom: '2rem' }}>
+          <h3>Visão Geral do Fluxo de Caixa Diário</h3>
+          <LineChartComponent data={analise.fluxoCaixaDiario} />
+        </div>
+        <hr />
+
+        {/* Gráficos de Ranking (sem alterações) */}
+        <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'left', width: '100%' }}>
+          <div className="dashboard-section-black" style={{ width: '48%' }}><h3>Ranking de Despesas (Categoria)</h3><HorizontalBarChart data={analise.rankingDespesas} nameKey="name" dataKey="valor" fillColor="#d9534f" /></div>
+          <div></div>
+          <div className="dashboard-section-black" style={{ width: '48%' }}><h3>Top 5 Fornecedores</h3>
+            <HorizontalBarChart data={analise.topFornecedores} onBarClick={handleBarClick} nameKey="name" dataKey="valor" fillColor="#f0ad4e" />
           </div>
-          <hr />
+        </div>
+        <hr />
 
-          <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'left', width: '100%' }}>
-            <div className="dashboard-section-black" style={{ width: '48%' }}><h3>Ranking de Despesas (Categoria)</h3><HorizontalBarChart data={analise.rankingDespesas} nameKey="name" dataKey="valor" fillColor="#d9534f" /></div>
-            <div></div>
-            <div className="dashboard-section-black" style={{ width: '48%' }}><h3>Top 5 Fornecedores</h3>
-              {/*<HorizontalBarChart
-                        data={(Array.isArray(analise.rankingDespesas) ? analise.rankingDespesas : []).map(item => ({ name: item[0], value: item[1] }))}
-                        onBarClick={handleBarClick} // Passando a nova função de callback
-                    />*/}
-              <HorizontalBarChart data={analise.topFornecedores} onBarClick={handleBarClick} nameKey="name" dataKey="valor" fillColor="#f0ad4e" />
-            </div>
+        {/* --- [SEÇÃO ATUALIZADA] --- */}
+        {/* "Margem por Produto" foi removida e "Top 5 Clientes" agora é 100% */}
+        <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'left', width: '100%' }}>
+          <div className="dashboard-section-black" style={{ width: '100%' }}>
+            <h3>Top 5 Clientes / Fontes de Receita</h3>
+            <ul>{renderRankingList(analise.topClientes)}</ul>
           </div>
-          <hr />
-          <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'left', width: '100%' }}>
-            <div className="dashboard-section-black" style={{ width: '48%' }}>
-              <h3> Margem de Contribuição por Produto</h3>
-              <ul>{renderRankingList(analise.margemContribuicaoPorProduto)}</ul>
-            </div>
-            <div className="dashboard-section-black" style={{ width: '48%' }}><h3>Top 5 Clientes</h3><ul>{renderRankingList(analise.topClientes)}</ul></div>
+        </div>
+        <hr />
+        {/* --- [FIM DA ATUALIZAÇÃO] --- */}
+
+
+        {/* --- [SEÇÃO SUBSTITUÍDA] --- */}
+        {/* "Detecção de Assinaturas" foi substituída por "Composição dos Custos Fixos" */}
+        <div style={{ textAlign: 'left', marginTop: '2rem' }}>
+          <h3>Composição dos Custos Fixos</h3>
+          <p>Categorias que você definiu como 'Custo Fixo' na página de Configurações.</p>
+          <div style={{ textAlign: 'right', fontWeight: 'bold', marginTop: '1rem', fontSize: '1.2rem' }}>
+            Total de Custos Fixos: {formatarMoeda(analise.kpis.custosFixos.current)}
           </div>
-          <hr />
-          <div style={{ textAlign: 'left', marginTop: '2rem' }}>
-            <h3>Detecção de Assinaturas</h3>
-            <p>Despesas recorrentes identificadas com base no seu extrato.</p>
-            <ul>{renderRankingList(analise.assinaturas)}</ul>
-            <div style={{ textAlign: 'right', fontWeight: 'bold', marginTop: '1rem' }}>Custo Mensal Estimado: {formatarMoeda(calcularTotalAssinaturas(analise.assinaturas))}</div>
-          </div>
-          <hr />
+          {/* Este novo gráfico espera 'rankingCustosFixos' do backend */}
+          <HorizontalBarChart data={analise.rankingCustosFixos} nameKey="name" dataKey="valor" fillColor="#8884d8" />
+        </div>
+        <hr />
+        {/* --- [FIM DA SUBSTITUIÇÃO] --- */}
 
-          {analise.transacoesNaoCategorizadas && analise.transacoesNaoCategorizadas.length > 0 && (
-            <>
-              <hr />
-              <div className="dashboard-section-black" style={{ textAlign: 'left', marginTop: '2rem' }}>
-                <h3>Ensine o LeadPym (Transações para Categorizar)</h3>
-                <p>Encontramos {analise.transacoesNaoCategorizadas.length} novas transações. Ensine ao sistema como categorizá-las para o futuro:</p>
-                
-                {categorizationError && <div className="error-message">{categorizationError}</div>}
 
-                <div>
-                  {analise.transacoesNaoCategorizadas.map(transacao => (
-                    <CategoriaLinha 
-                      key={transacao.Entidade} // Usando Entidade como chave única
-                      transacao={transacao}
-                      availableCategories={availableCategories}
-                      onCategoryChange={handleCategorySelectionChange}
-                    />
-                  ))}
-                </div>
+        {analise.transacoesNaoCategorizadas && analise.transacoesNaoCategorizadas.length > 0 && (
+          <>
+            <hr />
+            <div className="dashboard-section-black" style={{ textAlign: 'left', marginTop: '2rem' }}>
+              <h3>Ensine o LeadPym (Transações para Categorizar)</h3>
+              <p>Encontramos {analise.transacoesNaoCategorizadas.length} novas transações. Ensine ao sistema como categorizá-las para o futuro:</p>
+              
+              {categorizationError && <div className="error-message">{categorizationError}</div>}
 
-                <button onClick={handleBulkSaveRules} style={{ marginTop: '1rem' }}>
-                  Salvar Alterações
-                </button>
+              <div>
+                {analise.transacoesNaoCategorizadas.map(transacao => (
+                  <CategoriaLinha 
+                    key={transacao.Entidade}
+                    transacao={transacao}
+                    availableCategories={availableCategories}
+                    onCategoryChange={handleCategorySelectionChange}
+                  />
+                ))}
               </div>
-            </>
-          )}
-        </>
-      )}
+
+              <button onClick={handleBulkSaveRules} style={{ marginTop: '1rem' }}>
+                Salvar Alterações
+              </button>
+            </div>
+          </>
+        )}
+      </>
+
+      {/* Botões de Ação (com lógica de bloqueio atualizada) */}
       <div style={{
         marginBottom: '1rem', textAlign: 'right',
         display: 'flex',
@@ -496,6 +509,7 @@ function DashboardComponent({ onReset }) { // ELE NÃO RECEBE MAIS 'data: initia
         justifyContent: 'space-between',
         }}>
         <button onClick={onReset} style={{ marginTop: '2rem' }}>Analisar Novo Arquivo</button>
+        
         {canGenerateReport ? (
           <button onClick={handleGenerateReport} style={{ marginTop: '2rem' }} disabled={isReportLoading}>
             {isReportLoading ? "Gerando..." : "Gerar Relatório"}
@@ -504,13 +518,12 @@ function DashboardComponent({ onReset }) { // ELE NÃO RECEBE MAIS 'data: initia
           <div className="report-prereq-warning">
               <p> Relatório bloqueado. Conclua os passos:</p>
               <ul>
-                  {/* Check 1 */}
                   <li className={!hasUncategorized ? 'complete' : ''}>
                       {hasUncategorized ? '❌' : '✅'} Categorize as transações pendentes.
                   </li>
-                  {/* Check 2 */}
-                  <li className={isMargemConfigurada ? 'complete' : ''}>
-                      {isMargemConfigurada ? '✅' : '❌'} Configure os custos variáveis (na página "Configurações").
+                  {/* --- [ATUALIZADO] --- */}
+                  <li className={isBreakevenConfigurado ? 'complete' : ''}>
+                      {isBreakevenConfigurado ? '✅' : '❌'} Configure os Tipos de Categoria (na página "Configurações").
                   </li>
               </ul>
           </div>

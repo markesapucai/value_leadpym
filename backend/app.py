@@ -6,12 +6,11 @@ from flask_cors import CORS
 from dotenv import load_dotenv
 from sqlalchemy.exc import IntegrityError
 
-from models import User, CategorizationRule, Product, Transaction
+from models import User, CategorizationRule, Transaction, CategoryType
 from ai_handler import get_column_mapping_from_ai, gerar_sumario_ia
-from parsers import parse_universal_extrato, extrair_entidade_v4, extrair_entidade_hibrida
+from parsers import parse_universal_extrato, extrair_entidade_v4, extrair_entidade_hibrida, _detectar_mapeamento_automatico
 from o_script_universal import analisar_fluxo_de_caixa_comparativo
 from datetime import datetime, date, timedelta
-from sqlalchemy import not_
 
 # Nossas novas importações para o sistema V3
 from extensions import db
@@ -95,25 +94,61 @@ def create_app():
 
         try:
             arquivos = request.files.getlist('extratos[]')
-            if not arquivos or (len(arquivos) == 1 and arquivos[0].filename == ''): return jsonify({"erro": "Nenhum arquivo enviado"}), 400
+            if not arquivos or (len(arquivos) == 1 and arquivos[0].filename == ''): 
+                return jsonify({"erro": "Nenhum arquivo enviado"}), 400
+                
             os.makedirs("temp", exist_ok=True)
             lista_de_dataframes, avisos_consolidados, caminhos_temporarios = [], [], []
+            
             for i, arquivo in enumerate(arquivos):
                 caminho_temporario = os.path.join("temp", f"{current_user_id}_{i}_{arquivo.filename}")
                 arquivo.save(caminho_temporario)
                 caminhos_temporarios.append(caminho_temporario)
+                
+                # --- [INÍCIO DA LÓGICA ATUALIZADA] ---
+                # Nós removemos a chamada para get_column_mapping_from_ai
+                # e usamos nosso _detectar_mapeamento_automatico
+                # ---
+                
                 MODO_DEV = os.getenv('MODO_DEV', 'False').lower() == 'true'
-                if MODO_DEV: mapeamento_colunas = { "data": "Data", "descricao": "Lançamento", "valor": "Valor", "categoria": "Categoria", "tipo_valor": "unico" }
+                mapeamento_colunas = None
+                avisos_mapa = []
+
+                if MODO_DEV:
+                    print("--- [UPLOAD] Rodando em MODO_DEV com mapa fixo. ---")
+                    mapeamento_colunas = { 
+                        "data": "Data", 
+                        "descricao": "Lançamento", 
+                        "valor": "Valor", 
+                        "categoria": "Categoria", 
+                        "tipo_valor": "unico" 
+                    }
                 else:
-                    df_amostra = pd.read_excel(caminho_temporario, nrows=10, dtype=str) if arquivo.filename.lower().endswith('.xlsx') else pd.read_csv(caminho_temporario, nrows=10, dtype=str, sep=None, engine='python')
-                    mapeamento_colunas = get_column_mapping_from_ai(df_amostra.to_csv(index=False))
-                if "erro" in mapeamento_colunas:
-                    avisos_consolidados.append(f"Falha ao processar '{arquivo.filename}': {mapeamento_colunas.get('erro', 'IA não conseguiu ler')}")
-                    continue
+                    print(f"--- [UPLOAD] Rodando em MODO_PROD. Usando detetive de colunas... ---")
+                    # Substitui a IA pelo detetive local
+                    mapeamento_colunas, avisos_mapa = _detectar_mapeamento_automatico(caminho_temporario)
+                    
+                    if avisos_mapa:
+                        avisos_consolidados.extend(avisos_mapa) # Adiciona avisos do detetive
+
+                # Verificação de falha (se o detetive retornou None)
+                if not mapeamento_colunas:
+                    avisos_consolidados.append(f"Falha ao processar '{arquivo.filename}': Não foi possível detectar as colunas essenciais.")
+                    continue # Pula para o próximo arquivo
+                    
+                # --- [FIM DA LÓGICA ATUALIZADA] ---
+
+                # O resto da sua lógica continua exatamente igual
+                
                 df_limpo, avisos_parse = parse_universal_extrato(caminho_temporario, mapeamento_colunas)
                 avisos_consolidados.extend(avisos_parse)
-                if df_limpo is not None and not df_limpo.empty: lista_de_dataframes.append(df_limpo)
-            if not lista_de_dataframes: return jsonify({"erro": "Nenhum dos arquivos pôde ser processado.", "avisos": avisos_consolidados}), 400
+                
+                if df_limpo is not None and not df_limpo.empty: 
+                    lista_de_dataframes.append(df_limpo)
+            
+            if not lista_de_dataframes: 
+                return jsonify({"erro": "Nenhum dos arquivos pôde ser processado.", "avisos": avisos_consolidados}), 400
+                
             df_consolidado = pd.concat(lista_de_dataframes, ignore_index=True).sort_values(by='Data').reset_index(drop=True)
 
 
@@ -131,81 +166,49 @@ def create_app():
 
             # ====================================================================
             # --- INÍCIO DA CIRURGIA DE SINCRONIZAÇÃO DE REGRAS ---
-            # (A correção para o Bug da Página de Configuração)
+            # (Sua lógica de sincronização continua aqui, sem alterações)
             # ====================================================================
             print(f"--- [SYNC RULES] Iniciando sincronização da tabela de regras...")
-            
-            # 1. Pega os pares únicos (Entidade, Categoria) do DataFrame JÁ PROCESSADO
-            #    Isso reflete a "verdade" da planilha + regras antigas
-            #    Nós filtramos 'Entidade' genérica para não poluir a tabela de regras
             entidades_genericas_para_ignorar = ['Desconhecido', 'Descrição Ausente', 'Pix Recebido', 'Pix Enviado']
             df_pares_validos = df_consolidado.dropna(subset=['Categoria'])
             df_pares_validos = df_pares_validos[~df_pares_validos['Entidade'].isin(entidades_genericas_para_ignorar)]
             pares_unicos_df = df_pares_validos[['Entidade', 'Categoria']].drop_duplicates()
-
-            # 2. Pega todas as regras JÁ EXISTENTES no banco (em formato de objeto)
-            #    (Nós já buscamos 'regras_do_usuario' antes, mas buscamos de novo
-            #     para ter os objetos e poder atualizá-los)
             regras_existentes_db = CategorizationRule.query.filter_by(user_id=current_user_id).all()
             mapa_regras_db = {regra.entity_name: regra for regra in regras_existentes_db}
-            
             regras_para_adicionar_na_sessao = []
             regras_atualizadas_count = 0
-
-            # 3. Itera sobre os pares únicos do DataFrame e compara com o DB
             for _, row in pares_unicos_df.iterrows():
                 entidade = row['Entidade']
                 categoria = row['Categoria']
-                
                 if entidade in mapa_regras_db:
-                    # BLOCO 1: REGRA JÁ EXISTE NO DB
-                    regra_existente = mapa_regras_db[entidade] # Variável é criada
-                    
-                    # A checagem agora é DENTRO deste bloco
+                    regra_existente = mapa_regras_db[entidade] 
                     if regra_existente.category != categoria:
                         regra_existente.category = categoria
                         regras_atualizadas_count += 1
-                        
                 else:
-                    # BLOCO 2: REGRA É NOVA
                     nova_regra = CategorizationRule(
                         user_id=current_user_id,
                         entity_name=entidade,
                         category=categoria
                     )
                     regras_para_adicionar_na_sessao.append(nova_regra)
-                    # Adiciona no mapa em memória para não duplicar se aparecer de novo
                     mapa_regras_db[entidade] = nova_regra
-
-            # 4. Adiciona as novas regras à sessão
             if regras_para_adicionar_na_sessao:
                 db.session.add_all(regras_para_adicionar_na_sessao)
-                
-            
             if regras_atualizadas_count > 0:
                 print(f"--- [SYNC RULES] {regras_atualizadas_count} regras existentes atualizadas na sessão.")
-            
-            # O 'db.session.commit()' que vem depois (no método CARRETA)
-            # vai salvar TANTO as novas transações QUANTO as novas/atualizadas regras.
             # --- FIM DA CIRURGIA DE SINCRONIZAÇÃO ---
             # ====================================================================
 
             # ====================================================================
             # --- A NOVA LÓGICA OTIMIZADA: MÉTODO "CARRETA" ---
+            # (Sua lógica da "Carreta" continua aqui, sem alterações)
             # ====================================================================
-
-            # Passo A: Consultar o banco de dados UMA ÚNICA VEZ para buscar transações existentes.
-            # Criamos um "carimbo" único para cada transação (data, descrição, valor)
             existing_transactions = db.session.query(Transaction.date, Transaction.description, Transaction.value).filter_by(user_id=current_user_id).all()
             existing_transactions_set = set(existing_transactions)
-
-            # Passo B: Preparar a "carga" da carreta, adicionando apenas o que for novo.
             new_transactions_to_add = []
             for index, row in df_consolidado.iterrows():
-                # Cria o mesmo "carimbo" para a transação da planilha
                 transaction_tuple = (row['Data'].date(), row['Descrição'], row['Valor'])
-                
-                # Se o carimbo NÃO ESTIVER no nosso set de transações existentes, é uma nova transação.
                 if transaction_tuple not in existing_transactions_set:
                     nova_transacao = Transaction(
                         date=row['Data'].date(),
@@ -216,13 +219,11 @@ def create_app():
                         user_id=current_user_id
                     )
                     new_transactions_to_add.append(nova_transacao)
-                    # Adiciona o carimbo ao set para evitar duplicatas dentro do mesmo arquivo
                     existing_transactions_set.add(transaction_tuple)
 
-            # Passo C: Fazer a entrega em massa (se houver algo para entregar).
             if new_transactions_to_add:
-                db.session.add_all(new_transactions_to_add) # Muito mais rápido que 'add' individual
-                db.session.commit() # UMA ÚNICA VIAGEM!
+                db.session.add_all(new_transactions_to_add)
+                db.session.commit() # Salva transações E regras sincronizadas
 
             novas_transacoes_salvas = len(new_transactions_to_add)
             print(f"--- [UPLOAD V3.1 OTIMIZADO] {novas_transacoes_salvas} novas transações salvas para o usuário {current_user_id} ---")
@@ -349,73 +350,6 @@ def create_app():
             print(f"--- ERRO AO SALVAR REGRA: {e} ---")
             return jsonify({"status": "erro", "mensagem": "Falha ao salvar a regra no banco de dados."}), 500
 
-
-    @app.route('/api/products-config', methods=['GET'])
-    @jwt_required()
-    def get_products_config():
-        current_user_id = get_jwt_identity()
-        
-        products_query = Product.query.filter_by(user_id=current_user_id)
-        products_pendentes = products_query.filter(not_(Product.cost_rules.any())).all()
-        
-        
-        # 1. Definimos a "LISTA BRANCA" de categorias que representam Custo Variável (COGS)
-        #    Isso é o coração da sua lógica de consultoria.
-        CATEGORIAS_DE_CUSTO_VARIAVEL = ['Fornecedores', 'Operacional'] 
-        # (No futuro, você pode deixar o usuário editar esta lista!)
-        
-        # 2. Buscamos todas as regras do usuário
-        query = CategorizationRule.query.filter_by(user_id=current_user_id)
-        
-        # 3. Filtramos para INCLUIR (com '.in_') APENAS as regras cujas
-        #    categorias estão na nossa "lista branca".
-        query = query.filter(CategorizationRule.category.in_(CATEGORIAS_DE_CUSTO_VARIAVEL))
-        
-        # 4. Ordenamos e executamos
-        rules = query.order_by(CategorizationRule.entity_name).all() 
-        
-
-        # Formata os dados para o frontend (Isso está correto)
-        products_data = []
-        for p in products_pendentes:
-            products_data.append({
-                "id": p.id,
-                "name": p.name,
-                "cost_rules": [{"id": r.id, "name": r.entity_name} for r in p.cost_rules]
-            })
-            
-        # Esta lista agora está FILTRADA e CORRETA (apenas custos variáveis)
-        available_rules_data = [{"id": r.id, "name": r.entity_name} for r in rules]
-
-        return jsonify({
-            "products": products_data,
-            "available_cost_entities": available_rules_data # <-- Agora envia a lista 100% limpa
-        })
-
-    # --- NOVA ROTA PARA SALVAR AS ASSOCIAÇÕES DE CUSTO ---
-    @app.route('/api/products/<int:product_id>/associate-rules', methods=['POST'])
-    @jwt_required()
-    def associate_rules_to_product(product_id):
-        current_user_id = get_jwt_identity()
-        data = request.get_json()
-        rule_ids = data.get('rule_ids', []) # <-- Espera 'rule_ids' do frontend
-
-        product = Product.query.filter_by(id=product_id, user_id=current_user_id).first()
-        if not product:
-            return jsonify({"msg": "Produto não encontrado ou não pertence a este usuário"}), 404
-
-        # Busca os objetos Rule correspondentes aos IDs recebidos
-        rules = CategorizationRule.query.filter(CategorizationRule.id.in_(rule_ids), CategorizationRule.user_id==current_user_id).all()
-
-        # A mágica do SQLAlchemy: apenas atribuímos a lista de objetos
-        product.cost_rules = rules
-
-        db.session.commit()
-
-        print(f"--- [ASSOCIAÇÃO] Produto {product.id} associado a {len(rules)} regras de custo pelo usuário {current_user_id} ---")
-
-        return jsonify({"msg": f"Associações para o produto '{product.name}' salvas com sucesso!"})
-
     @app.route('/api/bulk-save-rules', methods=['POST'])
     @jwt_required()
     def bulk_save_rules():
@@ -515,6 +449,123 @@ def create_app():
         except Exception as e:
             print(f"--- [IA Relatório] ERRO: {e} ---")
             return jsonify({"msg": f"Erro ao gerar relatório da IA: {e}"}), 500
+    @app.route('/api/category-types', methods=['GET'])
+    @jwt_required()
+    def get_category_types():
+        """
+        Busca todas as categorias únicas do usuário e seus tipos (Fixo, Variável)
+        para preencher a página de configuração.
+        """
+        current_user_id = get_jwt_identity()
+        
+        try:
+            # 1. Busca todos os tipos que o usuário JÁ salvou no DB
+            tipos_salvos_db = CategoryType.query.filter_by(user_id=current_user_id).all()
+            mapa_tipos_salvos = {tipo.category_name: tipo.type for tipo in tipos_salvos_db}
+
+            # 2. Busca todas as categorias ÚNICAS que o usuário tem nas Transações
+            #    (Isso garante que novas categorias do upload apareçam na lista)
+            categorias_unicas_query = db.session.query(Transaction.category)\
+                .filter(Transaction.user_id == current_user_id, Transaction.category != None)\
+                .distinct()
+                
+            categorias_unicas = [row[0] for row in categorias_unicas_query.all()]
+            
+            # 3. Combina as duas listas
+            lista_final_tipos = []
+            categorias_processadas = set() # Para evitar duplicatas
+
+            # Adiciona categorias das transações
+            for category_name in categorias_unicas:
+                if category_name not in categorias_processadas:
+                    # O 'NaoClassificado' força o usuário a escolher
+                    tipo_atribuido = mapa_tipos_salvos.get(category_name, 'NaoClassificado') 
+                    lista_final_tipos.append({
+                        "category_name": category_name,
+                        "type": tipo_atribuido
+                    })
+                    categorias_processadas.add(category_name)
+                
+            # Adiciona categorias que estão salvas mas ainda não têm transações
+            for category_name, type in mapa_tipos_salvos.items():
+                if category_name not in categorias_processadas:
+                        lista_final_tipos.append({
+                        "category_name": category_name,
+                        "type": type
+                    })
+                        categorias_processadas.add(category_name)
+
+            return jsonify(lista_final_tipos), 200
+
+        except Exception as e:
+            db.session.rollback()
+            print(f"--- ERRO AO BUSCAR TIPOS DE CATEGORIA: {e} ---")
+            print(traceback.format_exc())
+            return jsonify({"erro": "Erro ao buscar tipos de categoria."}), 500
+
+    @app.route('/api/save-category-types', methods=['POST'])
+    @jwt_required()
+    def save_category_types():
+        """
+        Salva (ou atualiza) os tipos de categoria (Fixo, Variável, Receita)
+        para um usuário. Recebe uma lista de objetos.
+        """
+        current_user_id = get_jwt_identity()
+        data = request.get_json()
+        
+        if not data or not isinstance(data, list):
+            return jsonify({"erro": "Formato de dados inválido. Esperava uma lista."}), 400
+
+        try:
+            # 1. Busca todos os tipos existentes para este usuário
+            tipos_existentes_db = CategoryType.query.filter_by(user_id=current_user_id).all()
+            mapa_tipos_db = {tipo.category_name: tipo for tipo in tipos_existentes_db}
+            
+            tipos_para_adicionar = []
+            count_atualizados = 0
+
+            # 2. Itera sobre a lista recebida do frontend
+            for item in data:
+                category_name = item.get('category_name')
+                new_type = item.get('type')
+
+                if not category_name or not new_type:
+                    continue # Pula item malformado
+                    
+                if new_type not in ['Receita', 'Custo Fixo', 'Custo Variável', 'NaoClassificado']:
+                    continue # Pula tipo inválido
+
+                # Se a categoria já existe no DB, atualiza o tipo
+                if category_name in mapa_tipos_db:
+                    regra_existente = mapa_tipos_db[category_name]
+                    if regra_existente.type != new_type:
+                        regra_existente.type = new_type
+                        count_atualizados += 1
+                # Se é uma nova categoria, cria um novo objeto
+                else:
+                    nova_regra_tipo = CategoryType(
+                        category_name=category_name,
+                        type=new_type,
+                        user_id=current_user_id
+                    )
+                    tipos_para_adicionar.append(nova_regra_tipo)
+
+            # 3. Adiciona os novos de uma vez
+            if tipos_para_adicionar:
+                db.session.add_all(tipos_para_adicionar)
+                
+            # 4. Salva tudo (novos e atualizados)
+            db.session.commit()
+            
+            msg = f"{len(tipos_para_adicionar)} novos tipos de categoria salvos e {count_atualizados} atualizados."
+            print(f"--- [TIPOS DE CATEGORIA] {msg} para usuário {current_user_id} ---")
+            return jsonify({"msg": msg}), 200
+
+        except Exception as e:
+            db.session.rollback()
+            print(f"--- ERRO AO SALVAR TIPOS DE CATEGORIA: {e} ---")
+            print(traceback.format_exc())
+            return jsonify({"erro": "Erro interno ao salvar os tipos de categoria."}), 500
 
     @app.cli.command("create-db")
     def create_db():

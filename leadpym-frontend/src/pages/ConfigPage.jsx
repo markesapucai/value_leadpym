@@ -1,160 +1,179 @@
 /* eslint-disable no-irregular-whitespace */
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import MultiSelectComponent from '../components/MultiSelectComponent';
+// import MultiSelectComponent from '../components/MultiSelectComponent'; // <-- Não é mais necessário
 
 function ConfigPage() {
-  const [products, setProducts] = useState([]);
-  const [availableCostEntities, setAvailableCostEntities] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [successMessage, setSuccessMessage] = useState('');
+  // --- Estados para a Gestão de Tipos de Categoria ---
+  const [categoryTypes, setCategoryTypes] = useState([]);
+  const [isLoadingTypes, setIsLoadingTypes] = useState(true);
+  const [errorTypes, setErrorTypes] = useState(null);
+  const [successTypes, setSuccessTypes] = useState('');
 
-  // useEffect para buscar os dados da API quando a página carregar
+  // --- [REMOVIDO] ---
+  // Todos os estados relacionados à "Configuração de Produto" foram removidos
+  // (products, availableCostEntities, isLoadingConfig, etc.)
+  // --- [FIM DA REMOÇÃO] ---
+  
+  // useEffect para buscar APENAS os dados de Tipos de Categoria
   useEffect(() => {
-    const fetchConfigData = async () => {
+    const fetchCategoryTypes = async () => {
       const token = localStorage.getItem('authToken');
+      setErrorTypes(null);
+      setIsLoadingTypes(true);
+
       try {
-        const response = await fetch('http://127.0.0.1:5000/api/products-config', {
+        // Fetch para a nova Seção 1 (Tipos de Categoria)
+        const typesResponse = await fetch('http://127.0.0.1:5000/api/category-types', {
           headers: { 'Authorization': `Bearer ${token}` }
         });
-        if (!response.ok) {
-          throw new Error('Falha ao buscar dados de configuração.');
+
+        if (!typesResponse.ok) {
+          throw new Error('Falha ao buscar dados dos tipos de categoria.');
         }
-        const data = await response.json();
-        setProducts(data.products);
-        setAvailableCostEntities(data.available_cost_entities);
+        const typesData = await typesResponse.json();
+        setCategoryTypes(typesData);
+
       } catch (err) {
-        setError(err.message);
+        setErrorTypes(err.message);
       } finally {
-        setIsLoading(false);
+        setIsLoadingTypes(false);
       }
     };
-    fetchConfigData();
+    
+    fetchCategoryTypes();
   }, []); // O array vazio [] garante que isso rode apenas uma vez
 
-  // Função para lidar com a mudança de seleção de categorias para um produto
-    const handleEntityChange = (productId, selectedIds) => {
-    // Pega os objetos completos das entidades selecionadas
-    const selectedEntities = availableCostEntities.filter(entity => 
-      selectedIds.includes(entity.id.toString())
-    );
+  // --- Funções para a Gestão de Tipos de Categoria ---
 
-    // Atualiza o estado dos produtos
-    setProducts(prevProducts =>
-      prevProducts.map(p =>
-        p.id === productId
-          ? { ...p, cost_rules: selectedEntities } // Atualiza as regras de custo do produto específico
-          : p // Deixa os outros produtos como estão
+  /**
+   * Atualiza o 'tipo' de uma categoria no estado local quando o dropdown muda.
+   */
+  const handleTypeChange = (categoryName, newType) => {
+    setCategoryTypes(prevTypes =>
+      prevTypes.map(cat =>
+        cat.category_name === categoryName
+          ? { ...cat, type: newType }
+          : cat
       )
     );
   };
 
-  // Função para salvar as associações (vamos implementar a chamada da API em breve)
-  const handleSave = async (productId) => {
-    const productToSave = products.find(p => p.id === productId);
-    if (!productToSave) return;
-    const selectedRuleIds = productToSave.cost_rules.map(r => r.id); // Pega IDs das REGRAS
+  /**
+   * Salva TODOS os tipos de categoria no backend.
+   */
+  const handleSaveTypes = async () => {
     const token = localStorage.getItem('authToken');
-
-    // Limpa mensagens antigas
-    setError(null);
-    setSuccessMessage('');
+    setErrorTypes(null);
+    setSuccessTypes('');
 
     try {
-        const response = await fetch(`http://127.0.0.1:5000/api/products/${productId}/associate-rules`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-            },
-            body: JSON.stringify({ rule_ids: selectedRuleIds })
-        });
+      const response = await fetch('http://127.0.0.1:5000/api/save-category-types', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(categoryTypes) // Envia a lista inteira
+      });
 
-        const data = await response.json();
-        if (!response.ok) {
-            throw new Error(data.msg || 'Falha ao salvar as associações.');
-        }
-
-        setSuccessMessage(data.msg);
-        setProducts(produtosAtuais =>
-            produtosAtuais.filter(p => p.id !== productId)
-        );
-
-    } catch (err) {
-        setError(err.message);
-    } finally {
-        // Limpa a mensagem de sucesso após 3 segundos
-        setTimeout(() => setSuccessMessage(''), 3000);
-    }
-};
-
-  if (isLoading) return <p>Carregando configurações...</p>;
-  if (error) return <p style={{ color: 'red' }}>Erro: {error}</p>;
-  if (!isLoading && !error && products.length === 0) {
-        return (
-            <div className="card" style={{ width: '80%', maxWidth: '800px', textAlign: 'center' }}>
-                <Link to="/app" style={{ alignSelf: 'flex-start', marginBottom: '1rem' }}>← Voltar para o Início</Link>
-                <h2>Configuração de Produtos e Custos</h2>
-                <div style={{ 
-                    backgroundColor: 'rgba(74, 222, 128, 0.1)', 
-                    padding: '2rem', 
-                    margin: '2rem 0', 
-                    borderRadius: '8px',
-                    borderLeft: '4px solid var(--cor-sucesso-verde, #4CAF50)' /* Verde sucesso */
-                }}>
-                    <h3 style={{marginTop: 0}}> Tudo Pronto!</h3>
-                    <p>Parabéns! Todos os seus produtos de receita foram configurados com seus custos variáveis.</p>
-                    <p>Sua análise de Margem de Contribuição agora está completa e precisa.</p>
-                </div>
-            </div>
-        );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.erro || 'Falha ao salvar os tipos de categoria.');
       }
+      setSuccessTypes(data.msg);
+    } catch (err) {
+      setErrorTypes(err.message);
+    } finally {
+      setTimeout(() => setSuccessTypes(''), 3000);
+    }
+  };
+  
+  // --- [REMOVIDO] ---
+  // Funções handleEntityChange e handleSaveProductConfig removidas.
+  // --- [FIM DA REMOÇÃO] ---
+
+
+  /**
+   * Renderiza a Seção 1: Gestão de Tipos de Categoria
+   */
+  const renderCategoryTypeSection = () => {
+    if (isLoadingTypes) return <p>Carregando tipos de categoria...</p>;
+    
+    return (
+      <div style={{ marginBottom: '2rem' }}>
+        {/* O "1." foi removido do título, pois agora é a única seção */}
+        <h2>Gestão de Tipos de Categoria</h2>
+        <div style={{...infoBoxStyle, backgroundColor: 'rgba(59, 130, 246, 0.1)', borderLeftColor: '#3B82F6'}}>
+          <h4 style={{marginTop: 0}}>Passo Fundamental</h4>
+          <p>
+            Defina a "natureza" de cada categoria. Isso é essencial para que o sistema
+            calcule seu <strong>Ponto de Equilíbrio</strong> e <strong>Margem de Contribuição Total</strong>.
+          </p>
+          <ul>
+            <li><strong>Receita:</strong> Qualquer entrada de dinheiro (ex: "Vendas").</li>
+            <li><strong>Custo Variável:</strong> Custos que aumentam se você vender mais (ex: "Fornecedores", "Impostos").</li>
+            <li><strong>Custo Fixo:</strong> Custos que não mudam, vendendo ou não (ex: "Aluguel", "Assinaturas").</li>
+          </ul>
+        </div>
+
+        {errorTypes && <p style={{ color: 'red' }}>Erro: {errorTypes}</p>}
+        {successTypes && <div className="success-message" style={{marginBottom: '1rem'}}>{successTypes}</div>}
+        
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '300px', overflowY: 'auto', border: '1px solid var(--cor-borda)', padding: '1rem', borderRadius: '8px' }}>
+          {categoryTypes.length === 0 && <p>Nenhuma categoria encontrada. Faça um upload primeiro.</p>}
+          
+          {categoryTypes.map(cat => (
+            <div key={cat.category_name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--cor-borda-leve)', paddingBottom: '0.5rem' }}>
+              <label htmlFor={`select-${cat.category_name}`} style={{fontWeight: 500}}>{cat.category_name}</label>
+              <select 
+                id={`select-${cat.category_name}`}
+                value={cat.type}
+                onChange={(e) => handleTypeChange(cat.category_name, e.target.value)}
+                style={{padding: '0.5rem', borderRadius: '4px'}}
+              >
+                <option value="NaoClassificado">-- Selecione um Tipo --</option>
+                <option value="Receita">Receita</option>
+                <option value="Custo Fixo">Custo Fixo</option>
+                <option value="Custo Variável">Custo Variável</option>
+              </select>
+            </div>
+          ))}
+        </div>
+        
+        <button onClick={handleSaveTypes} style={{marginTop: '1im', width: '100%'}}>
+          Salvar Tipos de Categoria
+        </button>
+      </div>
+    );
+  };
+
+  // --- [REMOVIDO] ---
+  // Função renderProductConfigSection removida.
+  // --- [FIM DA REMOÇÃO] ---
+
+  // Objeto de estilo reutilizado
+  const infoBoxStyle = {
+    padding: '1rem',
+    margin: '1rem 0',
+    fontSize: '0.9rem',
+    borderRadius: '4px'
+  };
+
+  // --- RENDER PRINCIPAL ATUALIZADO ---
+  // Renderiza APENAS a seção de tipos de categoria
   return (
     <div className="card" style={{ width: '80%', maxWidth: '800px' }}>
       <Link to="/app" style={{ alignSelf: 'flex-start', marginBottom: '1rem' }}>← Voltar para o Início</Link>
-      <h2>Configuração de Produtos e Custos</h2>
-      <div style={{
-          backgroundColor: 'rgba(74, 222, 128, 0.1)', 
-          borderLeft: '4px solid var(--cor-primaria)',
-          padding: '1rem',
-          margin: '1rem 0',
-          fontSize: '0.9rem'
-        }}>
-          <h4 style={{marginTop: 0}}>Como associar corretamente?</h4>
-          <p>
-            Para obter a <strong>Margem de Contribuição</strong> real de um produto, associe apenas os custos que são <strong>variáveis e diretos</strong>.
-          </p>
-          <p>
-            Faça a si mesmo a <strong>"Pergunta de Ouro"</strong>: <i>"Se eu vender UMA unidade a mais deste produto, este custo específico aumenta?"</i>
-          </p>
-          <p>
-            ✅ <strong>Associe:</strong> Matéria-prima, embalagens, comissões de venda.
-            <br/>
-            ❌ <strong>NÃO Associe:</strong> Aluguel, salários, assinaturas de software, marketing.
-          </p>
-      </div>
-
-      <p>Associe as categorias de despesa a cada um dos seus produtos de receita. Isso é essencial para calcular a Margem de Contribuição.</p>
       
-      {successMessage && <div className="success-message" style={{marginBottom: '1rem'}}>{successMessage}</div>}
+      {/* SEÇÃO 1: TIPOS DE CATEGORIA */}
+      {renderCategoryTypeSection()}
+      
+      {/* --- [REMOVIDO] ---
+        <hr />
+        SEÇÃO 2: CONFIGURAÇÃO DE PRODUTO
+      --- [FIM DA REMOÇÃO] --- */}
 
-      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '2rem' }}>
-        {products.map(product => (
-          <div key={product.id} style={{ borderBottom: '1px solid var(--cor-borda)', paddingBottom: '1rem' }}>
-            <h4 style={{ marginBottom: '0.5rem' }}>Produto: {product.name}</h4>
-            <label>Selecione as categorias de custo associadas:</label>
-            <MultiSelectComponent
-                options={availableCostEntities} // <-- Passando a nova lista de entidades
-                value={product.cost_rules} // <-- O produto agora tem 'cost_rules'
-                onChange={(selectedIds) => handleEntityChange(product.id, selectedIds)} // Renomeado para clareza
-            />
-            <button onClick={() => handleSave(product.id)} style={{marginTop: '1rem'}}>
-              Salvar Associação
-            </button>
-          </div>
-        ))}
-      </div>
     </div>
   );
 }
