@@ -3,8 +3,9 @@ import json
 import re
 import numpy as np
 from extensions import db 
-from models import CategorizationRule, CategoryType 
-from datetime import timedelta # <--- [NOVA IMPORTAÇÃO]
+# --- [NOVO V4.0] Importa o novo modelo de Metas ---
+from models import CategorizationRule, CategoryType, Meta
+from datetime import timedelta
 try:
     from ai_handler import sugerir_categoria_ia, get_entity_from_ai, gerar_sumario_ia
 except ImportError:
@@ -14,6 +15,9 @@ except ImportError:
     gerar_sumario_ia = None
 
 def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=None):
+    
+    # (Toda a função 'analisar_fluxo_de_caixa' permanece 100% igual)
+    # (Ela não precisa saber sobre metas, apenas calcular os fatos)
     
     mapa_tipos = {}
     if user_id and app:
@@ -32,12 +36,8 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
             "percentMargemContribuicao": 0, "pontoDeEquilibrio": 0,
             "ticketMedio": 0, "numVendas": 0
         }
-        # A 'fluxoCaixaDiario' já está vazia, o que é o correto
         return { "kpis": kpis_zerados, "rankingDespesas": [], "topFornecedores": [], "topClientes": [], "alertasVariacao": [], "fluxoCaixaDiario": [], "transacoesNaoCategorizadas": [], "rankingCustosFixos": [] }
     
-    # ====================================================================
-    # PASSO 1: PREPARAÇÃO
-    # ====================================================================
     regras = {}
     if user_id and app:
         with app.app_context():
@@ -59,24 +59,16 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
     
     transacoes_df = transacoes_df.sort_values(by='Data')
     
-    # ====================================================================
-    # PASSO 2: CÁLCULOS PRINCIPAIS E DEFINIÇÕES SEGURAS
-    # ====================================================================
-    
     df_receitas = transacoes_df[transacoes_df['Valor'] > 0].copy()
     despesas = transacoes_df[transacoes_df['Valor'] < 0].copy()
     
     receita_total = df_receitas['Valor'].sum()
     despesa_total = despesas['Valor'].sum()
-    lucro_liquido = receita_total + despesa_total # Este é o fluxo líquido do período
+    lucro_liquido = receita_total + despesa_total
 
     entidades_genericas = ['Pix Recebido', 'Desconhecido', 'Descrição Ausente', 'Pix Enviado', 'Doc Recebido', 'Ted Recebida']
     df_vendas_reais = df_receitas[~df_receitas['Entidade'].isin(entidades_genericas)]
     
-    # ====================================================================
-    # PASSO 3: CÁLCULO DOS NOVOS KPIS ESTRATÉGICOS
-    # ====================================================================
-
     df_custos_fixos_mapa = despesas[despesas['TipoCusto'] == 'Custo Fixo']
     
     custos_fixos_total = df_custos_fixos_mapa['Valor'].sum()
@@ -91,16 +83,11 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
     num_vendas = len(df_vendas_reais)
     ticket_medio = receita_total / num_vendas if num_vendas > 0 else 0
 
-    # ====================================================================
-    # PASSO 4: CÁLCULO DOS INDICADORES DO DASHBOARD
-    # ====================================================================
-
     def to_sorted_list(series):
         if not series.empty: 
             return series.reset_index().values.tolist()
         return []
 
-    # --- Rankings e Tops ---
     despesas_ranking = despesas.copy()
     despesas_ranking['Categoria'] = despesas_ranking['Categoria'].fillna('Não Categorizado')
     ranking_despesas_series = despesas_ranking.groupby('Categoria')['Valor'].sum().abs().sort_values(ascending=False).head(5)
@@ -116,7 +103,6 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
     ranking_custos_fixos_series = df_custos_fixos_mapa.groupby('Categoria')['Valor'].sum().abs().sort_values(ascending=False)
     ranking_custos_fixos = to_sorted_list(ranking_custos_fixos_series)
 
-    # --- Alertas de Variação ---
     alertas_variacao = []
     if 'Categoria' in despesas.columns and not despesas['Categoria'].isnull().all():
         df_despesas_variacao = despesas.copy()
@@ -134,33 +120,31 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
                     if variacao > 0.2: alertas_variacao.append(f"⚠️ Gasto com '{categoria}' aumentou {variacao:.0%}.")
                     elif variacao < -0.2: alertas_variacao.append(f"✅ Gasto com '{categoria}' reduziu {abs(variacao):.0%}.")
     
-    # --- Fluxo de Caixa Diário (Histórico) ---
     fluxo_caixa_diario_data = []
+    # --- [LÓGICA DA PROJEÇÃO (BOLA DE CRISTAL)] ---
     if not transacoes_df.empty:
         fluxo_diario = transacoes_df.groupby(transacoes_df['Data'].dt.date)['Valor'].sum()
         saldo_diario = fluxo_diario.cumsum() + saldo_inicial
         saldo_diario_df = saldo_diario.reset_index()
         saldo_diario_df.columns = ['data_dt', 'saldo']
         
-        # --- [NOVO] PASSO 4.5: CÁLCULO DA PROJEÇÃO (BOLA DE CRISTAL) ---
+        # Pega o último dia e último saldo REAL
+        data_final_dt = saldo_diario.index[-1] 
+        saldo_final = saldo_diario.iloc[-1]   
         
-        # 1. Pega os dados históricos
-        data_final_dt = saldo_diario.index[-1] # A data real (objeto date)
-        saldo_final = saldo_diario.iloc[-1]   # O saldo real final
-        
-        # Formata o histórico para o JSON
+        # Formata os dados históricos para o gráfico
         saldo_diario_df['data'] = pd.to_datetime(saldo_diario_df['data_dt']).dt.strftime('%d/%m')
         historico_data = saldo_diario_df.drop(columns=['data_dt']).to_dict('records')
         
-        # 2. Calcula a "taxa de queima/ganho" diária
+        # Calcula a "taxa de queima/ganho" diária
         data_min = transacoes_df['Data'].min()
         data_max = transacoes_df['Data'].max()
         dias_no_periodo = (data_max - data_min).days + 1
+        dias_no_periodo = max(dias_no_periodo, 1) # Evita divisão por zero se for 1 dia
         
-        # O fluxo líquido diário projetado é o lucro líquido total dividido pelos dias do período
         fluxo_liquido_diario_projetado = lucro_liquido / dias_no_periodo
         
-        # 3. Cria a projeção para os próximos 30 dias
+        # Projeta os próximos 30 dias
         projecao_data = []
         for d in range(1, 31): # Loop de 1 a 30
             nova_data_dt = data_final_dt + timedelta(days=d)
@@ -168,22 +152,18 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
             
             projecao_data.append({
                 'data': nova_data_dt.strftime('%d/%m'),
-                'saldo_projetado': novo_saldo # Nova chave para a linha pontilhada
+                'saldo_projetado': novo_saldo # Nova chave 'saldo_projetado'
             })
             
-        # 4. Conecta as linhas: o último ponto real é o primeiro ponto projetado
+        # Conecta a linha histórica com a projetada
         if historico_data:
             historico_data[-1]['saldo_projetado'] = historico_data[-1]['saldo']
         
-        # 5. Combina as listas: Histórico + Projeção
+        # Une os dados reais e projetados
         fluxo_caixa_diario_data = historico_data + projecao_data
         
-        # --- [FIM DA LÓGICA DE PROJEÇÃO] ---
-
-    # --- Lista de Transações (Raw) ---
     raw_transactions_list = transacoes_df.replace({np.nan: None}).to_dict('records')
     
-    # --- Transações Não Categorizadas (com sugestão da IA) ---
     df_nao_categorizadas = transacoes_df[transacoes_df['Categoria'].isnull()].drop_duplicates(subset=['Entidade'])
     categorias_validas_do_usuario = transacoes_df['Categoria'].dropna().unique().tolist()
     if not categorias_validas_do_usuario:
@@ -224,18 +204,36 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
         "topFornecedores": top_fornecedores,
         "topClientes": top_clientes,
         "alertasVariacao": alertas_variacao,
-        "fluxoCaixaDiario": fluxo_caixa_diario_data, # <-- Esta chave agora contém os dados combinados
+        "fluxoCaixaDiario": fluxo_caixa_diario_data,
         "transacoesNaoCategorizadas": lista_nao_categorizadas_com_sugestoes,
         "rawTransactions": raw_transactions_list,
         "rankingCustosFixos": ranking_custos_fixos
     }
 
-def analisar_fluxo_de_caixa_comparativo(df_atual, df_anterior, user_id=None, app=None):
+# --- [FUNÇÃO ATUALIZADA V4.0] ---
+# Agora aceita 'period_name' e busca as metas
+# ---
+def analisar_fluxo_de_caixa_comparativo(df_atual, df_anterior, user_id=None, app=None, period_name=None):
     analise_atual = analisar_fluxo_de_caixa(df_atual, saldo_inicial=0.0, user_id=user_id, app=app)
     analise_anterior = analisar_fluxo_de_caixa(df_anterior, saldo_inicial=0.0, user_id=user_id, app=app)
 
     kpis_atuais = analise_atual.get("kpis", {})
     kpis_anteriores = analise_anterior.get("kpis", {})
+
+    # --- [NOVO V4.0] Buscar as Metas (OKRs) ---
+    mapa_metas = {}
+    if user_id and app and period_name:
+        try:
+            with app.app_context():
+                metas_db = Meta.query.filter_by(
+                    user_id=user_id, 
+                    period=period_name
+                ).all()
+                mapa_metas = {meta.kpi_name: meta.target_value for meta in metas_db}
+                print(f"--- [ANALISE] Metas carregadas para o período '{period_name}': {mapa_metas} ---")
+        except Exception as e:
+            print(f"--- [ANALISE] Erro ao carregar metas: {e} ---")
+    # --- [FIM DA LÓGICA DE METAS] ---
 
     def _calculate_percentage_change(current, previous):
         if previous is None or previous == 0:
@@ -244,14 +242,20 @@ def analisar_fluxo_de_caixa_comparativo(df_atual, df_anterior, user_id=None, app
             return None 
         return (current - previous) / abs(previous)
 
+    # --- [ATUALIZADO V4.0] ---
+    # Helper function agora também busca e adiciona a meta (target)
     def _build_comparative_kpi(kpi_name):
         current_val = kpis_atuais.get(kpi_name, 0)
         previous_val = kpis_anteriores.get(kpi_name) 
+        target_val = mapa_metas.get(kpi_name) # Busca a meta no mapa
         return {
             "current": current_val,
-            "change": _calculate_percentage_change(current_val, previous_val)
+            "change": _calculate_percentage_change(current_val, previous_val),
+            "target": target_val # Adiciona a meta (pode ser None)
         }
+    # --- [FIM DA ATUALIZAÇÃO] ---
 
+    # Monta o novo objeto de KPIs comparativos (agora com 'target')
     kpis_final_comparativo = {
         "receitaTotal": _build_comparative_kpi("receitaTotal"),
         "despesaTotal": _build_comparative_kpi("despesaTotal"),
@@ -266,16 +270,14 @@ def analisar_fluxo_de_caixa_comparativo(df_atual, df_anterior, user_id=None, app
     }
 
     analise_atual["kpis"] = kpis_final_comparativo
-
-    # Limpa as chaves obsoletas (que o frontend não usa mais)
+    
+    # (Lógica de limpeza permanece a mesma)
     analise_atual.pop("margemContribuicaoPorProduto", None)
     analise_atual.pop("assinaturas", None)
     analise_atual.pop("isMargemContribuicaoReal", None)
-    
-    # Adiciona o ranking de custos fixos (apenas do período atual)
-    # (A chave 'rankingCustosFixos' já existe em 'analise_atual')
 
     return analise_atual
 
 if __name__ == "__main__":
     print("Este é o script de análise. Ele deve ser chamado pela API em app.py.")
+

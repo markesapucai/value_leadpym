@@ -1,8 +1,9 @@
+/* eslint-disable no-unused-vars */
 import React, { useState, useEffect } from 'react';
-// import { Link } from 'react-router-dom'; // (Corretamente removido)
+import { Link } from 'react-router-dom'; // <-- [NOVO V4.1] Re-importado para o banner
 import HorizontalBarChart from '../components/HorizontalBarChart';
 import LineChartComponent from '../components/LineChartComponent';
-// import LucratividadeProduto from '../components/LucratividadeProduto'; // (Não é mais usado)
+// import LucratividadeProduto from '../components/LucratividadeProduto'; // (Corretamente removido)
 import { toast } from 'react-toastify';
 import CategoriaLinha from '../components/CategoriaLinha';
 //import SumarioIA from './SumarioIA';
@@ -15,15 +16,11 @@ const formatarMoeda = (valor) => {
   return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 };
 
-// --- [ATUALIZADO] ---
-// Esta função agora é usada pelo novo widget de Custos Fixos
 const renderRankingList = (rankingData) => {
   if (!rankingData || rankingData.length === 0) return <li>Nenhuma informação encontrada.</li>;
-  // A 'rankingData' agora pode ser [[item, valor]] ou [{name: item, valor: valor}]
-  // Vamos unificar
   return rankingData.map((item, index) => {
-    const name = item.name || item[0]; // Pega 'name' se for objeto, ou item[0] se for array
-    const value = item.valor || item[1]; // Pega 'valor' se for objeto, ou item[1] se for array
+    const name = item.name || item[0]; 
+    const value = item.valor || item[1]; 
     return <li key={name || index}>{name}: {formatarMoeda(value)}</li>;
   });
 };
@@ -67,9 +64,13 @@ const PercentageChange = ({ value, type }) => {
   );
 };
 
-
+// ====================================================================
+// --- Componente KpiCard (V4.0 - com Metas) ---
+// (Sem alterações nesta etapa)
+// ====================================================================
 const KpiCard = ({ title, kpiData, type, unit = 'currency', description }) => { 
-  const { current, change } = kpiData || { current: 0, change: null };
+  const { current, change, target } = kpiData || { current: 0, change: null, target: null };
+
   let backgroundColor;
   switch (type) {
     case 'receita':
@@ -78,6 +79,8 @@ const KpiCard = ({ title, kpiData, type, unit = 'currency', description }) => {
       break;
     case 'despesa':
     case 'breakeven': 
+    case 'custosFixos': 
+    case 'custosVariaveis': 
       backgroundColor = 'var(--cor-despesa-fundo)'; 
       break;
     case 'lucro':
@@ -87,29 +90,72 @@ const KpiCard = ({ title, kpiData, type, unit = 'currency', description }) => {
     default:
       backgroundColor = 'var(--cor-card-padrao)';
   }
+
   const formattedCurrent = unit === 'percent'
     ? `${(current || 0).toFixed(1)}%`
     : formatarMoeda(current);
+
+  const formattedTarget = target !== null && target !== undefined
+    ? (unit === 'percent' ? `${target.toFixed(1)}%` : formatarMoeda(target))
+    : null;
+
+  let progressPercent = null;
+  let isProgressGood = false;
+
+  if (target !== null && target !== undefined && target !== 0) {
+    progressPercent = (current / target) * 100;
+    
+    if (type === 'receita' || type === 'lucro' || type === 'margem' || type === 'ticket') {
+      isProgressGood = current >= target;
+    } else if (type === 'despesa' || type === 'custosFixos' || type === 'custosVariaveis' || type === 'breakeven') {
+      if (target < 0) { 
+        isProgressGood = current >= target; 
+      } else { 
+        isProgressGood = current <= target; 
+      }
+    }
+  }
+
   return (
     <div className="dashboard-section-white" style={{ backgroundColor, position: 'relative' }}> 
+      
       {description && (
         <span className="kpi-tooltip">
           ?
           <span className="kpi-tooltip-text">{description}</span>
         </span>
       )}
+
       <h3 style={{ fontSize: '1.5rem', margin: '0 0 10px 0', color: 'var(--cor-texto-principal)' }}>{title}</h3>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <p style={{ fontSize: '1.5rem', fontWeight: 'bold', margin: 0, color: 'var(--cor-texto-principal)' }}>
-          {formattedCurrent}
-        </p>
-        <PercentageChange value={change} type={type} />
-      </div>
+      
+      {formattedTarget ? (
+        <div>
+          <p style={{ fontSize: '1.2rem', fontWeight: 'bold', margin: 0, color: 'var(--cor-texto-principal)', lineHeight: '1.3' }}>
+            {formattedCurrent}
+          </p>
+          <p style={{ fontSize: '0.9rem', fontWeight: 'normal', margin: 0, color: 'var(--cor-texto-claro)' }}>
+            Meta: {formattedTarget}
+            {progressPercent !== null && (
+              <span style={{fontWeight: 'bold', marginLeft: '8px', color: (isProgressGood ? 'var(--cor-sucesso-verde)' : 'var(--cor-erro-vermelho)')}}>
+                ({progressPercent.toFixed(0)}%)
+              </span>
+            )}
+          </p>
+          <PercentageChange value={change} type={type} />
+        </div>
+      ) : (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <p style={{ fontSize: '1.5rem', fontWeight: 'bold', margin: 0, color: 'var(--cor-texto-principal)' }}>
+            {formattedCurrent}
+          </p>
+          <PercentageChange value={change} type={type} />
+        </div>
+      )}
     </div>
   );
 };
 
-
+// ... (Componente TransactionModal permanece 100% igual)
 const TransactionModal = ({ isOpen, onClose, transactions, category }) => {
   if (!isOpen) return null;
   return (
@@ -142,25 +188,56 @@ const TransactionModal = ({ isOpen, onClose, transactions, category }) => {
   );
 };
 
+
+// ====================================================================
+// --- [NOVO V4.1] Componente do Banner de Onboarding ---
+// ====================================================================
+const OnboardingBanner = () => {
+  return (
+    <div style={{
+      backgroundColor: 'var(--cor-lucro-fundo)', // Um fundo chamativo (ex: azul claro ou verde claro)
+      border: '2px solid var(--cor-primaria-verde)', // Borda verde para destacar
+      borderRadius: '8px',
+      padding: '1.5rem 2rem',
+      margin: '1rem 0 2rem 0',
+      textAlign: 'center'
+    }}>
+      <h3 style={{marginTop: 0, color: 'var(--cor-texto-principal)', fontSize: '1.4rem'}}>
+        🚀 Quase lá! Desbloqueie sua análise estratégica.
+      </h3>
+      <p style={{color: 'var(--cor-texto-claro)', fontSize: '1rem', lineHeight: 1.6}}>
+        Notamos que você já tem transações, mas seus custos ainda não foram classificados.
+        <br/>
+        Para calcular seu <strong>Ponto de Equilíbrio</strong> e <strong>Margem de Contribuição</strong>, basta dar o próximo passo.
+      </p>
+      {/* O Link aponta para a rota da sua ConfigPage */}
+      <Link to="/app/configuracoes" className="cta-button" style={{textDecoration: 'none', marginTop: '1rem', display: 'inline-block', fontSize: '1rem', padding: '12px 24px'}}>
+        Configurar Tipos de Categoria
+      </Link>
+    </div>
+  );
+};
+// --- [FIM DO NOVO COMPONENTE] ---
+
+
 // ====================================================================
 // 3. O Componente "Pai" (DashboardComponent)
 // ====================================================================
 function DashboardComponent({ onReset }) { 
+  // ... (Todos os 'useState' permanecem 100% iguais)
   const [analysisData, setAnalysisData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedPeriod, setSelectedPeriod] = useState('this_month');
   const [categoryFilter, setCategoryFilter] = useState('all');
-  
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalContent, setModalContent] = useState({ transactions: [], category: '' });
-  
   const [isReportLoading, setIsReportLoading] = useState(false);
-
   const [categorizationError, setCategorizationError] = useState(null);
   const [pendingCategorizations, setPendingCategorizations] = useState({});
 
   useEffect(() => {
+    // ... (useEffect permanece 100% igual)
     const fetchDashboardData = async () => {
       setIsLoading(true);
       setError(null);
@@ -197,6 +274,8 @@ function DashboardComponent({ onReset }) {
     fetchDashboardData();
   }, [selectedPeriod, categoryFilter]); 
 
+  // ... (Todas as funções de 'handle' permanecem 100% iguais)
+  // (handleBarClick, handleCategorySelectionChange, handleBulkSaveRules, handleGenerateReport)
   const handleBarClick = (categoryName) => {
     if (!analysisData || !analysisData.analise || !analysisData.analise.rawTransactions) {
       toast.warn("Dados de transação não estão disponíveis para detalhamento.");
@@ -214,18 +293,14 @@ function DashboardComponent({ onReset }) {
     });
     setIsModalOpen(true); 
   };
-
   const handleCategorySelectionChange = (entidade, categoria) => {
     setPendingCategorizations(prev => ({ ...prev, [entidade]: categoria }));
   };
-  
   const handleBulkSaveRules = async () => {
     const token = localStorage.getItem('authToken');
     const rulesToSave = Object.entries(pendingCategorizations)
-      // eslint-disable-next-line no-unused-vars
       .filter(([entidade, categoria]) => categoria)
       .map(([entidade, categoria]) => ({ entidade: entidade, categoria: categoria }));
-
     if (rulesToSave.length === 0) {
       toast.info("Nenhuma nova categoria foi selecionada para salvar.");
       return;
@@ -253,7 +328,6 @@ function DashboardComponent({ onReset }) {
       setCategorizationError(error.message);
     }
   };
-
   const handleGenerateReport = async () => {
       setIsReportLoading(true);
       toast.info("Gerando seu relatório... A IA pode levar alguns segundos.");
@@ -291,7 +365,7 @@ function DashboardComponent({ onReset }) {
       }
   };
     
-  // Lógica de Loading e Erro (sem o "isDataEmpty")
+  // ... (Lógica de Loading e Erro permanece 100% igual)
   if (isLoading) return <div className="card"><h2>Carregando sua análise...</h2></div>;
   if (error) return <div className="card error-message"><h2>Erro ao carregar dados</h2><p>{error}</p></div>;
   
@@ -310,19 +384,16 @@ function DashboardComponent({ onReset }) {
 
   const hasUncategorized = analise.transacoesNaoCategorizadas && analise.transacoesNaoCategorizadas.length > 0;
   
-  // --- [ATUALIZADO] ---
-  // A verificação de 'isMargemConfigurada' agora olha para o Ponto de Equilíbrio
-  // Se o PE for > 0, significa que a configuração foi feita.
-  const isBreakevenConfigurado = analise.kpis.pontoDeEquilibrio.current > 0 || analise.kpis.percentMargemContribuicao.current !== 0; 
-  // --- [FIM DA ATUALIZAÇÃO] ---
+  const isBreakevenConfigurado = analise.kpis.custosFixos.current !== 0; 
+
+  // --- [NOVO V4.1] A Variável "Gatilho" ---
+  const needsConfiguration = analise.kpis.custosFixos.current === 0 &&
+                            analise.kpis.custosVariaveis.current === 0 &&
+                            analise.kpis.receitaTotal.current > 0;
+  // --- [FIM DA MUDANÇA] ---
 
   const isButtonLoading = isReportLoading;
   const canGenerateReport = !hasUncategorized && isBreakevenConfigurado && !isButtonLoading;
-
-  // --- [REMOVIDO] ---
-  // const calcularTotalAssinaturas = ... (não é mais necessário)
-  // --- [FIM DA REMOÇÃO] ---
-
 
   // ====================================================================
   // --- [RENDER PRINCIPAL] ---
@@ -387,6 +458,10 @@ function DashboardComponent({ onReset }) {
       )}
 
       <>
+        {/* --- [NOVO V4.1] Renderização do Banner de Onboarding --- */}
+        {needsConfiguration && <OnboardingBanner />}
+        {/* --- [FIM DA MUDANÇA] --- */}
+      
         {analise.alertasVariacao && analise.alertasVariacao.length > 0 && (
           <div style={{ textAlign: 'left', border: '1px solid #4a47fd71', padding: '1rem', borderRadius: '8px', marginBottom: '2rem' }}>
             <h3>💡 Insights e Alertas Proativos</h3>
@@ -395,14 +470,13 @@ function DashboardComponent({ onReset }) {
         )}
 
         <h2>Dashboard de Análise</h2>
-        {/* Fileira 1: KPIs Financeiros (Existente) */}
+        
+        {/* Fileiras de KPIs (sem alterações) */}
         <div style={{ display: 'flex', justifyContent: 'space-around', margin: '1rem 0', gap: '1rem' }}>
           <KpiCard title="Receita Total" kpiData={analise.kpis.receitaTotal} type="receita" />
           <KpiCard title="Despesa Total" kpiData={analise.kpis.despesaTotal} type="despesa" />
           <KpiCard title="Lucro Líquido" kpiData={analise.kpis.lucroLiquido} type="lucro" />
         </div>
-
-        {/* Fileira 2: KPIs Estratégicos (Existente) */}
         <div style={{ display: 'flex', justifyContent: 'space-around', margin: '1rem 0', gap: '1rem' }}>
           <KpiCard 
             title="Ponto de Equilíbrio" 
@@ -436,7 +510,7 @@ function DashboardComponent({ onReset }) {
         </div>
         <hr />
 
-        {/* Gráficos de Ranking (sem alterações) */}
+        {/* Resto do dashboard (sem alterações) */}
         <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'left', width: '100%' }}>
           <div className="dashboard-section-black" style={{ width: '48%' }}><h3>Ranking de Despesas (Categoria)</h3><HorizontalBarChart data={analise.rankingDespesas} nameKey="name" dataKey="valor" fillColor="#d9534f" /></div>
           <div></div>
@@ -445,9 +519,6 @@ function DashboardComponent({ onReset }) {
           </div>
         </div>
         <hr />
-
-        {/* --- [SEÇÃO ATUALIZADA] --- */}
-        {/* "Margem por Produto" foi removida e "Top 5 Clientes" agora é 100% */}
         <div style={{ display: 'flex', justifyContent: 'space-around', textAlign: 'left', width: '100%' }}>
           <div className="dashboard-section-black" style={{ width: '100%' }}>
             <h3>Top 5 Clientes / Fontes de Receita</h3>
@@ -455,23 +526,15 @@ function DashboardComponent({ onReset }) {
           </div>
         </div>
         <hr />
-        {/* --- [FIM DA ATUALIZAÇÃO] --- */}
-
-
-        {/* --- [SEÇÃO SUBSTITUÍDA] --- */}
-        {/* "Detecção de Assinaturas" foi substituída por "Composição dos Custos Fixos" */}
         <div style={{ textAlign: 'left', marginTop: '2rem' }}>
           <h3>Composição dos Custos Fixos</h3>
           <p>Categorias que você definiu como 'Custo Fixo' na página de Configurações.</p>
           <div style={{ textAlign: 'right', fontWeight: 'bold', marginTop: '1rem', fontSize: '1.2rem' }}>
             Total de Custos Fixos: {formatarMoeda(analise.kpis.custosFixos.current)}
           </div>
-          {/* Este novo gráfico espera 'rankingCustosFixos' do backend */}
           <HorizontalBarChart data={analise.rankingCustosFixos} nameKey="name" dataKey="valor" fillColor="#8884d8" />
         </div>
         <hr />
-        {/* --- [FIM DA SUBSTITUIÇÃO] --- */}
-
 
         {analise.transacoesNaoCategorizadas && analise.transacoesNaoCategorizadas.length > 0 && (
           <>
@@ -501,7 +564,7 @@ function DashboardComponent({ onReset }) {
         )}
       </>
 
-      {/* Botões de Ação (com lógica de bloqueio atualizada) */}
+      {/* Botões de Ação (sem alterações) */}
       <div style={{
         marginBottom: '1rem', textAlign: 'right',
         display: 'flex',
@@ -521,7 +584,6 @@ function DashboardComponent({ onReset }) {
                   <li className={!hasUncategorized ? 'complete' : ''}>
                       {hasUncategorized ? '❌' : '✅'} Categorize as transações pendentes.
                   </li>
-                  {/* --- [ATUALIZADO] --- */}
                   <li className={isBreakevenConfigurado ? 'complete' : ''}>
                       {isBreakevenConfigurado ? '✅' : '❌'} Configure os Tipos de Categoria (na página "Configurações").
                   </li>

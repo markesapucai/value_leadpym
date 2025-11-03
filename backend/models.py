@@ -1,11 +1,7 @@
-# Em: backend/models.py (VERSÃO V3.3 - LIMPA E FOCADA)
+# Em: backend/models.py (VERSÃO V4.0 - COM METAS OKR)
 
 from extensions import db
 import datetime
-
-# --- [REMOVIDO] ---
-# Tabela de associação product_rule_association foi removida.
-# --- [FIM DA REMOÇÃO] ---
 
 class User(db.Model):
     __tablename__ = 'users'
@@ -16,15 +12,15 @@ class User(db.Model):
     
     transactions = db.relationship('Transaction', back_populates='user', lazy=True, cascade="all, delete-orphan")
     rules = db.relationship('CategorizationRule', back_populates='user', lazy=True, cascade="all, delete-orphan")
-    
-    # --- [REMOVIDO] ---
-    # products = db.relationship('Product', ...) foi removido.
-    # --- [FIM DA REMOÇÃO] ---
-    
     category_types = db.relationship('CategoryType', back_populates='user', lazy=True, cascade="all, delete-orphan")
+    
+    # --- [NOVO V4.0] ---
+    # Adiciona a relação com as Metas
+    metas = db.relationship('Meta', back_populates='user', lazy=True, cascade="all, delete-orphan")
+    # --- [FIM DA MUDANÇA] ---
 
 # ====================================================================
-# --- NOSSO NOVO MODELO: O CORAÇÃO DO HISTÓRICO FINANCEIRO ---
+# --- MODELO DE TRANSAÇÕES (Sem alterações) ---
 # ====================================================================
 class Transaction(db.Model):
     __tablename__ = 'transactions'
@@ -44,10 +40,7 @@ class Transaction(db.Model):
         return f'<Transaction {self.id} | {self.date} | {self.description[:30]} | {self.value}>'
 # ====================================================================
 
-# --- [REMOVIDO] ---
-# A classe Product inteira foi removida.
-# --- [FIM DA REMOÇÃO] ---
-
+# --- MODELO DE REGRAS (Sem alterações) ---
 class CategorizationRule(db.Model):
     __tablename__ = 'categorization_rules'
     id = db.Column(db.Integer, primary_key=True)
@@ -55,33 +48,45 @@ class CategorizationRule(db.Model):
     category = db.Column(db.String(100), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     user = db.relationship('User', back_populates='rules')
-    
-    # --- [REMOVIDO] ---
-    # products = db.relationship('Product', ...) foi removido.
-    # --- [FIM DA REMOÇÃO] ---
 
-# ====================================================================
-# --- [MODELO PRINCIPAL] TABELA DE TIPOS DE CATEGORIA ---
-# ====================================================================
+# --- MODELO DE TIPOS DE CATEGORIA (Sem alterações) ---
 class CategoryType(db.Model):
-    """
-    Esta tabela armazena a "natureza" de uma categoria.
-    Ex: Categoria 'Fornecedores' é do tipo 'Custo Variável'
-        Categoria 'Assinaturas' é do tipo 'Custo Fixo'
-        Categoria 'Vendas' é do tipo 'Receita'
-    """
     __tablename__ = 'category_types'
     id = db.Column(db.Integer, primary_key=True)
     category_name = db.Column(db.String(100), nullable=False)
-    
-    # O 'type' pode ser 'Receita', 'Custo Variável', ou 'Custo Fixo'
     type = db.Column(db.String(50), nullable=False) 
-    
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     user = db.relationship('User', back_populates='category_types')
-
-    # Garante que um usuário não pode ter a mesma categoria com dois tipos
     __table_args__ = (db.UniqueConstraint('category_name', 'user_id', name='_user_category_type_uc'),)
 
     def __repr__(self):
         return f'<CategoryType {self.category_name} = {self.type}>'
+
+# ====================================================================
+# --- [NOVO MODELO V4.0] TABELA DE METAS (OKR) ---
+# ====================================================================
+class Meta(db.Model):
+    """
+    Armazena as metas (objetivos) financeiros do usuário para um período.
+    Ex: Meta de 'receitaTotal' para 'this_month' é '30000'
+    """
+    __tablename__ = 'metas'
+    id = db.Column(db.Integer, primary_key=True)
+    
+    # O nome do KPI, ex: "receitaTotal", "lucroLiquido", "custosFixos"
+    kpi_name = db.Column(db.String(100), nullable=False, index=True)
+    
+    # O período da meta, ex: "this_month", "last_90_days"
+    period = db.Column(db.String(50), nullable=False, index=True)
+    
+    # O valor alvo que o usuário quer atingir
+    target_value = db.Column(db.Float, nullable=False)
+    
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    user = db.relationship('User', back_populates='metas')
+
+    # Garante que um usuário só pode ter UMA meta por KPI e por PERÍODO
+    __table_args__ = (db.UniqueConstraint('user_id', 'kpi_name', 'period', name='_user_kpi_period_uc'),)
+
+    def __repr__(self):
+        return f'<Meta {self.user_id} | {self.kpi_name} ({self.period}) = {self.target_value}>'

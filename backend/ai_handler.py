@@ -1,6 +1,7 @@
 import os
 import google.generativeai as genai
 import json
+from datetime import datetime # Importa o datetime para a nova função
 
 def get_column_mapping_from_ai(amostra_csv: str) -> dict:
     """
@@ -147,59 +148,143 @@ def sugerir_categoria_ia(descricao: str, categorias_validas: list) -> str | None
         print(f"--- ERRO ao chamar a API do Gemini para sugerir categoria: {e} ---")
         return None
 
+# --- [FUNÇÃO ATUALIZADA V4.0] ---
+# Esta é a ÚNICA função que foi alterada.
+# Ela agora entende o JSON completo com Metas e Projeções.
+# ---
 def gerar_sumario_ia(analise_json: dict) -> str | None:
     """
-    Recebe o JSON completo da análise de fluxo de caixa e gera um
+    Recebe o JSON completo da análise (KPIs, Metas, Projeção) e gera um
     Sumário Executivo e um Plano de Ação em formato de texto.
     """
     try:
         genai.configure(api_key=os.environ["GOOGLE_API_KEY"])
     except KeyError:
         print("ERRO CRÍTICO: Chave da API do Google não configurada.")
-        return None
-
-    # Formatamos os dados para que a IA os entenda facilmente
-    # (Não precisamos enviar o JSON inteiro, apenas as partes importantes)
-    kpis = analise_json.get("kpis", {})
-    ranking_despesas = analise_json.get("rankingDespesas", [])
-    top_clientes = analise_json.get("topClientes", [])
-    nao_categorizadas = analise_json.get("transacoesNaoCategorizadas", [])
-
-    # Criamos um "contexto" em texto simples para a IA
-    contexto_str = f"""
-    DADOS FINANCEIROS DO CLIENTE:
-
-    1. KPIs Principais (vs. período anterior):
-       - Receita Total: R$ {kpis.get('receitaTotal', {}).get('current', 0):.2f} (Variação: {kpis.get('receitaTotal', {}).get('change', 0) * 100:.0f}%)
-       - Despesa Total: R$ {kpis.get('despesaTotal', {}).get('current', 0):.2f} (Variação: {kpis.get('despesaTotal', {}).get('change', 0) * 100:.0f}%)
-       - Lucro Líquido: R$ {kpis.get('lucroLiquido', {}).get('current', 0):.2f} (Variação: {kpis.get('lucroLiquido', {}).get('change', 0) * 100:.0f}%)
-
-    2. Ranking de Maiores Despesas (Categoria):
-        {ranking_despesas}
-
-    3. Top 5 Clientes (Entidade):
-        {top_clientes}
-
-    4. Transações Não Categorizadas:
-        - Quantidade: {len(nao_categorizadas)}
-    """
-
-    prompt = f"""
-    Você é um Consultor Financeiro Sênior da LeadPym, especializado em "Consultoria de Risco" para PMEs.
-    Eu sou o consultor júnior. Analise os dados brutos abaixo e escreva um "Sumário Executivo" e um "Plano de Ação" para eu apresentar ao meu cliente.
-
-    Seja direto, profissional e foque em insights acionáveis. Destaque os riscos (ex: despesa crescendo mais que receita, lucro caindo) e as oportunidades (ex: receita subindo).
-    Use markdown simples para formatar a resposta (ex: **Título** e *tópicos*).
-
-    Contexto dos Dados:
-    {contexto_str}
-
-    Por favor, gere o relatório.
-    """
+        return "Serviço de IA não configurado. Verifique a chave da API."
 
     try:
+        # --- 1. Pré-processamento de Dados ---
+        # Vamos formatar os dados para que a IA os entenda facilmente.
+        
+        kpis = analise_json.get("kpis", {})
+        
+        # Formata os KPIs e Metas (OKRs)
+        kpi_str_list = []
+        for key, data in kpis.items():
+            current = data.get('current', 0)
+            target = data.get('target') # Pode ser None
+            
+            # Formatação especial para %
+            unit = "R$" if key not in ['percentMargemContribuicao', 'numVendas'] else ""
+            suffix = "%" if key == 'percentMargemContribuicao' else ""
+            
+            # Formata o valor atual
+            current_str = f"{unit}{current:,.2f}{suffix}" if unit == "R$" else f"{current}{suffix}"
+            if key == 'numVendas': current_str = str(current)
+                
+            kpi_line = f"- {key.title()}: {current_str}"
+            
+            # Adiciona a Meta (Target) se ela existir
+            if target is not None:
+                target_str = f"{unit}{target:,.2f}{suffix}" if unit == "R$" else f"{target}{suffix}"
+                if key == 'numVendas': target_str = str(target)
+                
+                # Calcula o progresso
+                progress_str = ""
+                if target != 0:
+                    progress_percent = (current / target) * 100
+                    progress_str = f" ({progress_percent:.0f}% da meta)"
+                kpi_line += f" (Meta: {target_str}{progress_str})"
+                
+            kpi_str_list.append(kpi_line)
+        
+        kpi_context = "\n".join(kpi_str_list)
+
+        # Processa a Projeção de Caixa
+        projecao_data = analise_json.get("fluxoCaixaDiario", [])
+        projecao_str = "Não foi possível calcular a projeção."
+        if projecao_data:
+            # Encontra o último saldo real
+            saldo_final_real = projecao_data[0]['saldo'] # Default
+            for i in range(len(projecao_data) - 1, -1, -1):
+                if 'saldo' in projecao_data[i] and projecao_data[i]['saldo'] is not None:
+                    saldo_final_real = projecao_data[i]['saldo']
+                    break
+            
+            saldo_final_proj = projecao_data[-1].get('saldo_projetado', saldo_final_real)
+            
+            dia_negativo = "Nenhum"
+            for dia in projecao_data:
+                if dia.get('saldo_projetado', 0) < 0:
+                    dia_negativo = dia['data']
+                    break
+            
+            projecao_str = f"""
+            - Saldo Atual: R$ {saldo_final_real:,.2f}
+            - Saldo Projetado (30 dias): R$ {saldo_final_proj:,.2f}
+            - Previsão de Caixa Negativo: {dia_negativo}
+            """
+            
+        # Processa os Rankings
+        ranking_despesas = analise_json.get("rankingDespesas", [])
+        ranking_custos_fixos = analise_json.get("rankingCustosFixos", [])
+        top_clientes = analise_json.get("topClientes", [])
+
+        # --- 2. Criação do Contexto para a IA ---
+        contexto_str = f"""
+        DADOS FINANCEIROS ESTRATÉGICOS DO CLIENTE:
+
+        1. KPIs Principais e Metas (OKRs):
+        {kpi_context}
+
+        2. Projeção de Fluxo de Caixa ("Bola de Cristal"):
+        {projecao_str}
+
+        3. Rankings de Custo e Receita:
+        - Maiores Despesas (Todas): {ranking_despesas}
+        - Maiores Custos Fixos (por Categoria): {ranking_custos_fixos}
+        - Maiores Clientes/Fontes de Receita: {top_clientes}
+        
+        4. Transações Não Categorizadas:
+        - Quantidade: {len(analise_json.get("transacoesNaoCategorizadas", []))}
+        """
+
+        # --- 3. O Novo Prompt "Consultor 4.0" ---
+        prompt = f"""
+        Você é um Consultor Financeiro Sênior da LeadPym. Seu apelido é "O Estrategista".
+        Sua especialidade é transformar dados brutos em um plano de ação claro e direto para donos de PMEs.
+        Analise os dados estratégicos abaixo, que incluem KPIs, Metas (OKRs) e Projeções de Caixa.
+
+        Seu relatório deve ter 3 seções em formato Markdown:
+
+        ### 1. Sumário Executivo
+        (Seja direto. O cliente bateu o martelo? Onde está o maior risco?
+        Ex: "Este mês, o resultado foi negativo, R$ 1.200 abaixo da meta de Lucro. O risco principal é sua Margem de Contribuição de -16.8%, que está tornando o Ponto de Equilíbrio impossível de atingir.")
+
+        ### 2. Análise de Metas (OKR)
+        (Compare o "Realizado" vs. "Meta" para os KPIs. Elogie as vitórias e aponte as falhas.)
+        * **Receita:** (Ex: "Atingiu 88% da meta, faltando R$ 2.094.")
+        * **Custos:** (Ex: "Parabéns, seus Custos Fixos ficaram R$ 150 *abaixo* da meta.")
+        * **Lucro:** (Ex: "O Lucro ficou 110% *abaixo* da meta, indicando que o foco deve ser em custos.")
+
+        ### 3. Projeção e Plano de Ação
+        (Esta é a parte mais importante. Use a "Bola de Cristal".)
+        * **A Projeção:** (Ex: "**ATENÇÃO:** Nossa projeção indica que seu caixa ficará negativo no dia 22/11 se nada for feito.")
+        * **Plano de Ação Imediato:** (Dê 2 ou 3 ações claras baseadas nos dados.)
+        * (Ex: "1. **Corrigir a Margem:** Sua Margem de Contribuição de -16.8% é o problema central. Você está pagando para vender.
+        * (Ex: "2. **Atacar Custos:** O 'Ranking de Despesas' mostra que 'Impostos' e 'Custo Operacional' são seus maiores vilões. Renegocie ou otimize essas categorias.")
+        * (Ex: "3. **Configuração:** Vimos que {len(analise_json.get("transacoesNaoCategorizadas", []))} transações não foram categorizadas. Vá à plataforma e ensine a IA para termos 100% de precisão.")
+
+        ---
+        Contexto dos Dados:
+        {contexto_str}
+        ---
+
+        Por favor, gere o relatório.
+        """
+
         model = genai.GenerativeModel('gemini-flash-latest')
-        # Configuração para evitar bloqueios de segurança desnecessários
         safety_settings = [
             {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
             {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
@@ -208,9 +293,9 @@ def gerar_sumario_ia(analise_json: dict) -> str | None:
         ]
         response = model.generate_content(prompt, safety_settings=safety_settings)
         
-        return response.text # Retorna o texto completo gerado pela IA
+        return response.text 
 
     except Exception as e:
-        # Se der erro (ex: 429 Quota), retorna uma mensagem de erro amigável
         print(f"--- ERRO ao chamar a API do Gemini para gerar sumário: {e} ---")
-        return "Ocorreu um erro ao gerar a análise da IA. Verifique os limites da sua API ou a configuração de segurança."
+        return f"Ocorreu um erro ao gerar a análise da IA: {e}"
+
