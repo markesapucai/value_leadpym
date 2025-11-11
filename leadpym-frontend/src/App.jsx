@@ -15,6 +15,7 @@ import Register from './pages/Register';
 import HomePage from './pages/HomePage';       // A página de Upload (image_efb91f.jpg)
 import Dashboard from './pages/Dashboard';     // A página de Análise (com gráficos)
 import ConfigPage from './pages/ConfigPage';   // A página de Configuração
+import DREPage from './pages/DREPage';
 
 function App() {
     const [isAuthenticated, setIsAuthenticated] = useState(!!localStorage.getItem('authToken'));
@@ -91,6 +92,8 @@ function App() {
                         
                         {/* /app/configuracoes -> renderiza ConfigPage */}
                         <Route path="configuracoes" element={<ConfigPage />} />
+                        
+                        <Route path="dre" element={<DREPage />} />
                         
                     </Route>
 

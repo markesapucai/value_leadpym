@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 
-function Login({ onLoginSuccess, onError = () => {} }) {
+function Login({ onLoginSuccess, onError = () => { } }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -22,7 +22,7 @@ function Login({ onLoginSuccess, onError = () => {} }) {
       if (!response.ok) {
         throw new Error(data.msg || 'Falha no login.');
       }
-      
+
       onLoginSuccess(data.access_token);
     } catch (err) {
       console.error("!!!!!!!!!! ERRO CAPTURADO NO HANDLESUBMIT !!!!!!!!!!");
@@ -32,17 +32,27 @@ function Login({ onLoginSuccess, onError = () => {} }) {
       setIsLoading(false);
     }
   };
-
+  const darkInputStyle = {
+    backgroundColor: '#2d2d2d', // Fundo mais suave
+    color: '#EFEFEF', // Texto mais suave
+    border: '1px solid #555', // Borda sutil
+    borderRadius: '8px', // Bordas arredondadas (como você pediu)
+    padding: '0.75rem 1rem', // AUMENTADO: Mais "respiro"
+    fontSize: '0.95rem', // AUMENTADO: Mais legível
+    width: 'auto', // Deixa o select se ajustar
+    minWidth: '190px' // Garante um tamanho mínimo
+  };
   return (
-    <div className="card" style={{minWidth: '400px'}}>
+    <div className="card" style={{ minWidth: '400px' }}>
       <img src="/logo.png" alt="Leadpym Logo" style={{ height: '60px', marginBottom: '1rem' }} />
-      <h2 style={{marginTop: 0}}>Acessar Plataforma</h2>
+      <h2 style={{ marginTop: 0 }}>Acessar Plataforma</h2>
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', width: '80%' }}>
         <input
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="Seu e-mail"
+          style={darkInputStyle}
           required
         />
         <input
@@ -50,6 +60,7 @@ function Login({ onLoginSuccess, onError = () => {} }) {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="Sua senha"
+          style={darkInputStyle}
           required
         />
         <button type="submit" disabled={isLoading}>

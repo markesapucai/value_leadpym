@@ -1,34 +1,35 @@
 /* eslint-disable no-irregular-whitespace */
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+// import MultiSelectComponent from '../components/MultiSelectComponent'; // (Removido na limpeza anterior)
 
 function ConfigPage() {
-  // --- Seção 1: Estados para Tipos de Categoria ---
-  const [categoryTypes, setCategoryTypes] = useState([]);
+  // --- Estados para a Gestão de Tipos de Categoria ---
+  const [allCategoryTypes, setAllCategoryTypes] = useState([]); // Armazena TODOS os tipos
+  const [pendingCategoryTypes, setPendingCategoryTypes] = useState([]); // Armazena SÓ OS PENDENTES
   const [isLoadingTypes, setIsLoadingTypes] = useState(true);
   const [errorTypes, setErrorTypes] = useState(null);
   const [successTypes, setSuccessTypes] = useState('');
 
-  // --- [NOVO V4.0] Estados para a Seção 2: Metas (OKR) ---
-  const [period, setPeriod] = useState('this_month'); // O período que estamos editando
+  // --- [NOVO V4.0] Estados para a Seção 2: Metas (OKRs) ---
   const [metas, setMetas] = useState({
-    receitaTotal: '',
-    lucroLiquido: '',
-    custosFixos: '',
-    custosVariaveis: ''
+    receitaTotal: 0,
+    lucroOperacional: 0,
+    custosFixos: 0,
+    custosVariaveis: 0
   });
+  const [period, setPeriod] = useState('this_month');
   const [isLoadingMetas, setIsLoadingMetas] = useState(true);
   const [errorMetas, setErrorMetas] = useState(null);
   const [successMetas, setSuccessMetas] = useState('');
-  // --- [FIM DO NOVO BLOCO] ---
-
   
-  // --- [useEffect ATUALIZADO V4.0] ---
-  // Agora busca os dados das duas seções
+  
+  // --- [ATUALIZADO V5.3] ---
+  // useEffect agora busca AMBOS os dados (Tipos e Metas)
   useEffect(() => {
     const token = localStorage.getItem('authToken');
 
-    // Função para buscar os Tipos de Categoria (Seção 1)
+    // Função para buscar os Tipos de Categoria
     const fetchCategoryTypes = async () => {
       setErrorTypes(null);
       setIsLoadingTypes(true);
@@ -40,7 +41,13 @@ function ConfigPage() {
           throw new Error('Falha ao buscar dados dos tipos de categoria.');
         }
         const typesData = await typesResponse.json();
-        setCategoryTypes(typesData);
+        setAllCategoryTypes(typesData); // Armazena a lista completa
+        
+        // --- [MUDANÇA PEDIDO 2] ---
+        // Filtra para mostrar apenas os pendentes
+        setPendingCategoryTypes(typesData.filter(cat => cat.type === 'NaoClassificado'));
+        // --- [FIM DA MUDANÇA] ---
+
       } catch (err) {
         setErrorTypes(err.message);
       } finally {
@@ -48,7 +55,7 @@ function ConfigPage() {
       }
     };
 
-    // --- [NOVO V4.0] Função para buscar as Metas (Seção 2) ---
+    // Função para buscar as Metas (baseado no período)
     const fetchMetas = async () => {
       setErrorMetas(null);
       setIsLoadingMetas(true);
@@ -60,33 +67,40 @@ function ConfigPage() {
           throw new Error('Falha ao buscar metas salvas.');
         }
         const metasData = await metasResponse.json();
-        // Preenche o estado 'metas' com os valores do banco (ou string vazia se não existir)
-        setMetas({
-          receitaTotal: metasData.receitaTotal || '',
-          lucroLiquido: metasData.lucroLiquido || '',
-          custosFixos: metasData.custosFixos || '',
-          custosVariaveis: metasData.custosVariaveis || ''
-        });
+        // Preenche o estado 'metas' com os dados do backend
+        setMetas(prevMetas => ({
+          ...prevMetas, // Mantém os padrões (0)
+          ...metasData  // Sobrescreve com o que veio do DB
+        }));
       } catch (err) {
         setErrorMetas(err.message);
       } finally {
         setIsLoadingMetas(false);
       }
     };
-    // --- [FIM DO NOVO BLOCO] ---
 
     fetchCategoryTypes();
     fetchMetas();
-    
-    // O useEffect agora depende do 'period'
-    // Se o usuário mudar o <select> de 'this_month' para 'last_month',
-    // ele busca as metas daquele período.
-  }, [period]); 
-  // --- [FIM DA ATUALIZAÇÃO] ---
+  }, [period]); // Re-busca as metas se o período mudar
 
-  // --- Funções para a Seção 1 (Tipos de Categoria) ---
+  // --- Funções para a Gestão de Tipos de Categoria ---
+
+  /**
+   * Atualiza o 'tipo' de uma categoria no estado local.
+   * IMPORTANTE: Agora ele atualiza as DUAS listas (a completa e a pendente)
+   */
   const handleTypeChange = (categoryName, newType) => {
-    setCategoryTypes(prevTypes =>
+    // Atualiza a lista completa (que será enviada ao backend)
+    setAllCategoryTypes(prevTypes =>
+      prevTypes.map(cat =>
+        cat.category_name === categoryName
+          ? { ...cat, type: newType }
+          : cat
+      )
+    );
+    
+    // Atualiza a lista pendente (que o usuário vê)
+    setPendingCategoryTypes(prevTypes =>
       prevTypes.map(cat =>
         cat.category_name === categoryName
           ? { ...cat, type: newType }
@@ -95,6 +109,9 @@ function ConfigPage() {
     );
   };
 
+  /**
+   * Salva TODOS os tipos de categoria no backend.
+   */
   const handleSaveTypes = async () => {
     const token = localStorage.getItem('authToken');
     setErrorTypes(null);
@@ -107,7 +124,8 @@ function ConfigPage() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify(categoryTypes)
+        // Envia a lista COMPLETA, não apenas a pendente
+        body: JSON.stringify(allCategoryTypes) 
       });
 
       const data = await response.json();
@@ -115,40 +133,45 @@ function ConfigPage() {
         throw new Error(data.erro || 'Falha ao salvar os tipos de categoria.');
       }
       setSuccessTypes(data.msg);
+
+      // --- [MUDANÇA PEDIDO 2] ---
+      // Após salvar, remove os itens configurados da lista de pendentes
+      setPendingCategoryTypes(prevTypes => prevTypes.filter(cat => cat.type === 'NaoClassificado'));
+      // --- [FIM DA MUDANÇA] ---
+
     } catch (err) {
       setErrorTypes(err.message);
     } finally {
       setTimeout(() => setSuccessTypes(''), 3000);
     }
   };
-  
-  // --- [NOVAS FUNÇÕES V4.0] Funções para a Seção 2 (Metas) ---
-  
+
+  // --- [NOVO V4.0] Funções para a Seção 2: Metas ---
+
   /**
-   * Atualiza o estado 'metas' conforme o usuário digita nos inputs.
+   * Atualiza o valor de uma meta no estado local
    */
-  const handleMetaChange = (e) => {
-    const { name, value } = e.target;
+  const handleMetaChange = (kpiName, value) => {
     setMetas(prevMetas => ({
       ...prevMetas,
-      [name]: value
+      [kpiName]: value
     }));
   };
 
   /**
-   * Salva o objeto 'metas' no backend.
+   * Salva o objeto de metas no backend
    */
   const handleSaveMetas = async () => {
     const token = localStorage.getItem('authToken');
     setErrorMetas(null);
     setSuccessMetas('');
 
-    // Prepara os dados para enviar (garante que valores vazios não quebrem o backend)
+    // Prepara os dados para enviar (garante que são números)
     const metasParaSalvar = {
-      receitaTotal: metas.receitaTotal || null,
-      lucroLiquido: metas.lucroLiquido || null,
-      custosFixos: metas.custosFixos || null,
-      custosVariaveis: metas.custosVariaveis || null,
+      receitaTotal: parseFloat(metas.receitaTotal) || 0,
+      lucroOperacional: parseFloat(metas.lucroOperacional) || 0,
+      custosFixos: parseFloat(metas.custosFixos) || 0,
+      custosVariaveis: parseFloat(metas.custosVariaveis) || 0,
     };
 
     try {
@@ -158,8 +181,7 @@ function ConfigPage() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        // Envia o período e o objeto de metas
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           period: period,
           metas: metasParaSalvar
         })
@@ -167,16 +189,42 @@ function ConfigPage() {
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.erro || 'Falha ao salvar as metas.');
+        throw new Error(data.erro || 'Falha ao salvar metas.');
       }
       setSuccessMetas(data.msg);
+
     } catch (err) {
       setErrorMetas(err.message);
     } finally {
       setTimeout(() => setSuccessMetas(''), 3000);
     }
   };
-  // --- [FIM DO NOVO BLOCO] ---
+
+  
+  // --- [ATUALIZADO V5.3] Estilos dos inputs/selects ---
+  const infoBoxStyle = {
+    padding: '1rem',
+    margin: '1rem 0',
+    fontSize: '0.9rem',
+    borderRadius: '4px'
+  };
+
+  // Estilo para os selects e inputs (Pedido 3)
+  const darkInputStyle = {
+    backgroundColor: '#333', // Fundo escuro
+    color: '#fff', // Texto branco
+    border: '1px solid #555', // Borda sutil
+    borderRadius: '4px',
+    padding: '0.5rem',
+    width: '180px' // Largura fixa para alinhar
+  };
+  
+  const darkInputStyleMetas = {
+    ...darkInputStyle,
+    width: '100%', // Metas ocupam a largura toda
+    boxSizing: 'border-box' // Garante que o padding não estoure
+  };
+  // --- [FIM DA MUDANÇA] ---
 
 
   /**
@@ -185,19 +233,25 @@ function ConfigPage() {
   const renderCategoryTypeSection = () => {
     if (isLoadingTypes) return <p>Carregando tipos de categoria...</p>;
     
+    // --- [MUDANÇA PEDIDO 2] ---
+    // Verifica se a lista de PENDENTES está vazia
+    const hasPendingTypes = pendingCategoryTypes.length > 0;
+    // --- [FIM DA MUDANÇA] ---
+
     return (
       <div style={{ marginBottom: '2rem' }}>
-        <h2>1. Gestão de Tipos de Categoria</h2>
+        <h2>Gestão de Tipos de Categoria</h2>
         <div style={{...infoBoxStyle, backgroundColor: 'rgba(59, 130, 246, 0.1)', borderLeftColor: '#3B82F6'}}>
           <h4 style={{marginTop: 0}}>Passo Fundamental</h4>
           <p>
             Defina a "natureza" de cada categoria. Isso é essencial para que o sistema
-            calcule seu <strong>Ponto de Equilíbrio</strong> e <strong>Margem de Contribuição Total</strong>.
+            calcule seu <strong>Ponto de Equilíbrio</strong> e <strong>Lucro Operacional</strong>.
           </p>
           <ul>
             <li><strong>Receita:</strong> Qualquer entrada de dinheiro (ex: "Vendas").</li>
             <li><strong>Custo Variável:</strong> Custos que aumentam se você vender mais (ex: "Fornecedores", "Impostos").</li>
-            <li><strong>Custo Fixo:</strong> Custos que não mudam, vendendo ou não (ex: "Aluguel", "Assinaturas").</li>
+            <li><strong>Custo Fixo:</strong> Custos que não mudam, vendendo ou não (ex: "Aluguel", "Folha").</li>
+            <li><strong>Despesa Pessoal:</strong> Retiradas, gastos pessoais (ex: "Escola Filho", "iFood Fim de Semana").</li>
           </ul>
         </div>
 
@@ -205,57 +259,73 @@ function ConfigPage() {
         {successTypes && <div className="success-message" style={{marginBottom: '1rem'}}>{successTypes}</div>}
         
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxHeight: '300px', overflowY: 'auto', border: '1px solid var(--cor-borda)', padding: '1rem', borderRadius: '8px' }}>
-          {categoryTypes.length === 0 && <p>Nenhuma categoria encontrada. Faça um upload primeiro.</p>}
           
-          {categoryTypes.map(cat => (
+          {/* --- [MUDANÇA PEDIDO 2] --- */}
+          {!hasPendingTypes && (
+            <div style={{textAlign: 'center', padding: '1rem', color: 'var(--cor-sucesso-verde)'}}>
+              <h4 style={{marginTop: 0}}>Tudo Certo!</h4>
+              <p style={{margin: 0}}>Todos os seus tipos de categoria estão configurados.</p>
+            </div>
+          )}
+          
+          {/* Mapeia apenas os tipos PENDENTES */}
+          {pendingCategoryTypes.map(cat => (
             <div key={cat.category_name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--cor-borda-leve)', paddingBottom: '0.5rem' }}>
               <label htmlFor={`select-${cat.category_name}`} style={{fontWeight: 500}}>{cat.category_name}</label>
               <select 
                 id={`select-${cat.category_name}`}
                 value={cat.type}
                 onChange={(e) => handleTypeChange(cat.category_name, e.target.value)}
-                style={{padding: '0.5rem', borderRadius: '4px'}}
+                style={darkInputStyle} // <-- [MUDANÇA PEDIDO 3]
               >
                 <option value="NaoClassificado">-- Selecione um Tipo --</option>
                 <option value="Receita">Receita</option>
                 <option value="Custo Fixo">Custo Fixo</option>
                 <option value="Custo Variável">Custo Variável</option>
+                <option value="Despesa Pessoal">Despesa Pessoal</option>
               </select>
             </div>
           ))}
+          {/* --- [FIM DA MUDANÇA] --- */}
         </div>
         
-        <button onClick={handleSaveTypes} style={{marginTop: '1rem', width: '100%'}}>
-          Salvar Tipos de Categoria
-        </button>
+        {/* Só mostra o botão de salvar se tiver itens pendentes */}
+        {hasPendingTypes && (
+          <button onClick={handleSaveTypes} style={{marginTop: '1rem', width: '100%'}}>
+            Salvar Tipos de Categoria
+          </button>
+        )}
       </div>
     );
   };
 
-  // --- [NOVO RENDER V4.0] ---
   /**
-   * Renderiza a Seção 2: Definição de Metas (OKR)
+   * [NOVO V4.0] Renderiza a Seção 2: Metas (OKRs)
    */
   const renderMetasSection = () => {
+    if (isLoadingMetas) return <p>Carregando metas...</p>;
+
     return (
-      <div style={{ marginBottom: '2rem' }}>
-        <h2>2. Definição de Metas (OKR)</h2>
-        <div style={{...infoBoxStyle, backgroundColor: 'rgba(16, 185, 129, 0.1)', borderLeftColor: '#10B981'}}>
-          <h4 style={{marginTop: 0}}>O Próximo Nível</h4>
+      <div>
+        <h2>Definição de Metas (OKR)</h2>
+        <div style={{...infoBoxStyle, backgroundColor: 'rgba(74, 222, 128, 0.1)', borderLeftColor: 'var(--cor-primaria-verde)'}}>
+          <h4 style={{marginTop: 0}}>Defina seus Alvos</h4>
           <p>
-            Defina seus objetivos financeiros. O dashboard principal mostrará seu progresso
-            em tempo real em relação a estas metas.
+            Defina suas metas financeiras para o período selecionado. O dashboard irá comparar seu resultado atual com estes alvos.
           </p>
         </div>
 
+        {errorMetas && <p style={{ color: 'red' }}>Erro: {errorMetas}</p>}
+        {successMetas && <div className="success-message" style={{marginBottom: '1rem'}}>{successMetas}</div>}
+
         {/* Seletor de Período para as Metas */}
         <div style={{marginBottom: '1rem'}}>
-          <label htmlFor="period-select" style={{fontWeight: 500, marginRight: '10px'}}>Período da Meta:</label>
+          <label htmlFor="period-select" style={{marginRight: '10px'}}>Período da Meta:</label>
           <select 
-            id="period-select"
-            value={period}
+            id="period-select" 
+            value={period} 
             onChange={(e) => setPeriod(e.target.value)}
-            style={{padding: '0.5rem', borderRadius: '4px'}}
+            style={darkInputStyle} // <-- [MUDANÇA PEDIDO 3]
           >
             <option value="this_month">Este Mês</option>
             <option value="last_month">Mês Passado</option>
@@ -263,90 +333,95 @@ function ConfigPage() {
           </select>
         </div>
 
-        {isLoadingMetas && <p>Carregando metas...</p>}
-        {errorMetas && <p style={{ color: 'red' }}>Erro: {errorMetas}</p>}
-        {successMetas && <div className="success-message" style={{marginBottom: '1rem'}}>{successMetas}</div>}
-
-        {/* Inputs para as Metas */}
+        {/* Inputs das Metas */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <div className="input-group">
-            <label htmlFor="meta-receitaTotal">Meta de Receita Total (R$)</label>
-            <input 
-              type="number"
-              id="meta-receitaTotal"
-              name="receitaTotal"
-              placeholder="Ex: 30000"
-              value={metas.receitaTotal}
-              onChange={handleMetaChange}
-            />
-          </div>
           
-          <div className="input-group">
-            <label htmlFor="meta-lucroLiquido">Meta de Lucro Líquido (R$)</label>
+          {/* Meta de Receita Total */}
+          <div>
+            <label htmlFor="meta-receitaTotal" style={{display: 'block', marginBottom: '0.5rem'}}>Meta de Receita Total (R$)</label>
             <input 
+              id="meta-receitaTotal"
               type="number"
-              id="meta-lucroLiquido"
-              name="lucroLiquido"
+              placeholder="Ex: 30000"
+              value={metas.receitaTotal || ''}
+              onChange={(e) => handleMetaChange('receitaTotal', e.target.value)}
+              style={darkInputStyleMetas} // <-- [MUDANÇA PEDIDO 3]
+            />
+          </div>
+
+          {/* Meta de Lucro Operacional */}
+          <div>
+            <label htmlFor="meta-lucroOperacional" style={{display: 'block', marginBottom: '0.5rem'}}>Meta de Lucro Operacional (R$)</label>
+            <input 
+              id="meta-lucroOperacional"
+              type="number"
               placeholder="Ex: 5000"
-              value={metas.lucroLiquido}
-              onChange={handleMetaChange}
+              value={metas.lucroOperacional || ''}
+              onChange={(e) => handleMetaChange('lucroOperacional', e.target.value)}
+              style={darkInputStyleMetas} // <-- [MUDANÇA PEDIDO 3]
             />
           </div>
 
-          <div className="input-group">
-            <label htmlFor="meta-custosFixos">Meta de Custos Fixos (R$)</label>
+          {/* Meta de Custos Fixos */}
+          <div>
+            <label htmlFor="meta-custosFixos" style={{display: 'block', marginBottom: '0.5rem'}}>Meta de Custos Fixos (R$)</label>
             <input 
-              type="number"
               id="meta-custosFixos"
-              name="custosFixos"
-              placeholder="Ex: -8000 (use valor negativo)"
-              value={metas.custosFixos}
-              onChange={handleMetaChange}
+              type="number"
+              placeholder="Ex: 10000"
+              value={metas.custosFixos || ''}
+              onChange={(e) => handleMetaChange('custosFixos', e.target.value)}
+              style={darkInputStyleMetas} // <-- [MUDANÇA PEDIDO 3]
             />
           </div>
 
-          <div className="input-group">
-            <label htmlFor="meta-custosVariaveis">Meta de Custos Variáveis (R$)</label>
+          {/* Meta de Custos Variáveis */}
+          <div>
+            <label htmlFor="meta-custosVariaveis" style={{display: 'block', marginBottom: '0.5rem'}}>Meta de Custos Variáveis (R$)</label>
             <input 
-              type="number"
               id="meta-custosVariaveis"
-              name="custosVariaveis"
-              placeholder="Ex: -12000 (use valor negativo)"
-              value={metas.custosVariaveis}
-              onChange={handleMetaChange}
+              type="number"
+              placeholder="Ex: 15000"
+              value={metas.custosVariaveis || ''}
+              onChange={(e) => handleMetaChange('custosVariaveis', e.target.value)}
+              style={darkInputStyleMetas} // <-- [MUDANÇA PEDIDO 3]
             />
           </div>
+
         </div>
-        
-        <button onClick={handleSaveMetas} style={{marginTop: '1rem', width: '100%'}}>
+
+        <button onClick={handleSaveMetas} style={{marginTop: '1.5rem', width: '100%'}}>
           Salvar Metas
         </button>
+
       </div>
     );
   };
-  // --- [FIM DO NOVO BLOCO] ---
-
-
-  // Objeto de estilo reutilizado
-  const infoBoxStyle = {
-    padding: '1rem',
-    margin: '1rem 0',
-    fontSize: '0.9rem',
-    borderRadius: '4px'
-  };
 
   // --- RENDER PRINCIPAL ATUALIZADO ---
-  // Renderiza as DUAS seções
   return (
     <div className="card" style={{ width: '80%', maxWidth: '800px' }}>
-      <Link to="/app" style={{ alignSelf: 'flex-start', marginBottom: '1rem' }}>← Voltar para o Início</Link>
+      
+      {/* --- [MUDANÇA PEDIDO 1] --- */}
+      <Link 
+        to="/app" 
+        style={{ 
+          alignSelf: 'flex-start', 
+          marginBottom: '1rem', 
+          textDecoration: 'none', 
+          color: 'var(--cor-primaria-verde)', // Cor verde
+          fontWeight: '500' 
+        }}>
+        ← Voltar para o Início
+      </Link>
+      {/* --- [FIM DA MUDANÇA] --- */}
       
       {/* SEÇÃO 1: TIPOS DE CATEGORIA */}
       {renderCategoryTypeSection()}
       
       <hr style={{margin: '2rem 0', border: 'none', borderBottom: '1px solid var(--cor-borda)'}} />
 
-      {/* SEÇÃO 2: DEFINIÇÃO DE METAS (OKR) */}
+      {/* SEÇÃO 2: METAS (OKRs) */}
       {renderMetasSection()}
 
     </div>

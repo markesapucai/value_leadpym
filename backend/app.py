@@ -5,17 +5,14 @@ from flask import Flask, request, jsonify
 from flask_cors import CORS
 from dotenv import load_dotenv
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import func # <-- Importação necessária
+from sqlalchemy import func 
 
-# --- [NOVO V4.0] Importa o novo modelo de Metas ---
 from models import User, CategorizationRule, Transaction, CategoryType, Meta
-from ai_handler import gerar_sumario_ia, sugerir_categoria_ia, get_entity_from_ai
+from ai_handler import gerar_sumario_ia, sugerir_categoria_ia, get_entity_from_ai, get_column_mapping_from_ai # Mantendo a importação antiga
 from parsers import parse_universal_extrato, extrair_entidade_hibrida, _detectar_mapeamento_automatico
 from o_script_universal import analisar_fluxo_de_caixa_comparativo
 from datetime import datetime, date, timedelta
-# from sqlalchemy import not_ # (Não é mais usado)
 
-# Nossas novas importações para o sistema V3
 from extensions import db
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identity, JWTManager
@@ -23,8 +20,22 @@ from datetime import datetime, date
 from dateutil.relativedelta import relativedelta
 
 from o_script_universal import analisar_fluxo_de_caixa
-# Carrega as variáveis de ambiente (do arquivo .env)
 load_dotenv()
+
+# --- [NOVO V5.2] LISTA DE CATEGORIAS PADRÃO ---
+# Esta lista "quebra" o problema do "Ovo e a Galinha"
+DEFAULT_CATEGORIES = [
+    'Receita',
+    'Fornecedores',
+    'Folha de Pagamento',
+    'Impostos',
+    'Custo Operacional',
+    'Despesa Fixa',
+    'Assinaturas',
+    'Despesa Pessoal',
+    'Outras Despesas'
+]
+# --- [FIM DA MUDANÇA] ---
 
 def create_app():
     app = Flask(__name__)
@@ -35,53 +46,47 @@ def create_app():
         supports_credentials=True
     )
 
-    # Configuração do Banco de Dados
     app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL')
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-
-    # Configuração do JWT
     app.config['JWT_SECRET_KEY'] = os.getenv('JWT_SECRET_KEY', 'default-super-secret-key')
     app.config["JWT_TOKEN_LOCATION"] = ["headers"]
+    app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(hours=1)
 
-    # Conecta nossas ferramentas ao app
     db.init_app(app)
     jwt = JWTManager(app)
 
     @app.route('/register', methods=['POST'])
     def register():
+        # (Sem alterações)
         data = request.get_json()
         email = data.get('email')
         password = data.get('password')
-
         if not email or not password:
             return jsonify({"msg": "Email e senha são obrigatórios"}), 400
-
         if User.query.filter_by(email=email).first():
             return jsonify({"msg": "Este email já está cadastrado"}), 409
-
         hashed_password = generate_password_hash(password)
         new_user = User(email=email, password_hash=hashed_password)
         db.session.add(new_user)
         db.session.commit()
-
         return jsonify({"msg": "Usuário criado com sucesso!"}), 201
 
     @app.route('/login', methods=['POST'])
     def login():
+        # (Sem alterações)
         data = request.get_json()
         email = data.get('email')
         password = data.get('password')
         user = User.query.filter_by(email=email).first()
-
         if user and check_password_hash(user.password_hash, password):
             access_token = create_access_token(identity=str(user.id))
             return jsonify(access_token=access_token)
-
         return jsonify({"msg": "Email ou senha inválidos"}), 401
 
     @app.route('/upload', methods=['POST'])
     @jwt_required()
     def upload_extrato():
+        # (Sem alterações)
         current_user_id = get_jwt_identity()
         if not current_user_id:
             return jsonify({"erro": "Usuário não identificado"}), 401
@@ -186,7 +191,7 @@ def create_app():
                         description=row['Descrição'],
                         value=row['Valor'],
                         entity=row['Entidade'],
-                        category=row.get('Categoria'),
+                        category=row.get('Categoria'), # Pega 'Categoria' (maiúsculo) e salva em 'category' (minúsculo)
                         user_id=current_user_id
                     )
                     new_transactions_to_add.append(nova_transacao)
@@ -220,6 +225,7 @@ def create_app():
         period = request.args.get('period', 'this_month')
         category_filter = request.args.get('category', None)
 
+        # (Lógica de datas permanece a mesma)
         today = date.today()
         end_date = today
         if period == 'this_month':
@@ -230,9 +236,8 @@ def create_app():
             end_date = last_month_end
         elif period == 'last_90_days':
             start_date = today - timedelta(days=89)
-        else: # Padrão para 'last_30_days'
+        else:
             start_date = today - timedelta(days=29)
-
         period_duration = end_date - start_date
         previous_end_date = start_date - timedelta(days=1)
         previous_start_date = previous_end_date - period_duration
@@ -244,10 +249,8 @@ def create_app():
             Transaction.user_id == current_user_id,
             Transaction.date.between(start_date, end_date)
         )
-
         if category_filter and category_filter != 'all':
             query_atual = query_atual.filter(Transaction.category == category_filter)
-
         transacoes_atuais_db = query_atual.all()
         
         transacoes_anteriores_db = Transaction.query.filter(Transaction.user_id == current_user_id, Transaction.date.between(previous_start_date, previous_end_date)).all()
@@ -255,47 +258,53 @@ def create_app():
         df_atual = pd.DataFrame([t.__dict__ for t in transacoes_atuais_db]).drop(columns=['_sa_instance_state'], errors='ignore')
         df_anterior = pd.DataFrame([t.__dict__ for t in transacoes_anteriores_db]).drop(columns=['_sa_instance_state'], errors='ignore')
         
-        available_categories = []
+        # --- [CORREÇÃO V5.2] "Ovo e a Galinha" ---
+        available_categories_from_db = []
         if not df_atual.empty and 'category' in df_atual.columns:
-            available_categories = sorted(list(df_atual['category'].dropna().unique()))
+            # 1. Pega categorias do banco (que podem estar vazias no início)
+            available_categories_from_db = list(df_atual['category'].dropna().unique())
+
+        # 2. Funde as categorias do banco com as Padrão (DEFAULT_CATEGORIES)
+        # O set() garante que não haverá duplicatas
+        available_categories_set = set(DEFAULT_CATEGORIES)
+        available_categories_set.update(available_categories_from_db)
+        
+        # 3. Envia a lista completa e ordenada para o frontend
+        available_categories = sorted(list(available_categories_set))
+        # --- [FIM DA CORREÇÃO] ---
 
         for df in [df_atual, df_anterior]:
             if not df.empty:
+                # O script universal espera 'Categoria' (maiúsculo)
                 df.rename(columns={'date': 'Data', 'description': 'Descrição', 'value': 'Valor', 'entity': 'Entidade', 'category': 'Categoria'}, inplace=True)
 
-        # --- [ATUALIZAÇÃO V4.0] ---
-        # Passa o 'period_name' (ex: "this_month") para o script de análise
-        # para que ele possa buscar as metas corretas.
         resultado_analise = analisar_fluxo_de_caixa_comparativo(
             df_atual, 
             df_anterior, 
             user_id=current_user_id, 
             app=app,
-            period_name=period # <-- Passa o nome do período
+            period_name=period
         )
-        # --- [FIM DA ATUALIZAÇÃO] ---
         
         return jsonify({
             "analise": resultado_analise,
-            "availableCategories": available_categories 
+            "availableCategories": available_categories # <-- Agora NUNCA estará vazia
         })
 
 
     @app.route('/salvar-regras', methods=['POST'])
     @jwt_required()
     def salvar_regras():
+        # (Sem alterações)
         current_user_id = get_jwt_identity()
         nova_regra = request.json
-
         if not nova_regra or 'entidade' not in nova_regra or 'categoria' not in nova_regra:
             return jsonify({"status": "erro", "mensagem": "Dados da regra inválidos"}), 400
-
         try:
             rule = CategorizationRule.query.filter_by(
                 user_id=current_user_id, 
                 entity_name=nova_regra['entidade']
             ).first()
-
             if rule:
                 rule.category = nova_regra['categoria']
             else:
@@ -305,10 +314,8 @@ def create_app():
                     user_id=current_user_id
                 )
                 db.session.add(rule)
-
             db.session.commit()
             return jsonify({"status": "sucesso", "mensagem": "Regra salva com sucesso!"})
-
         except Exception as e:
             db.session.rollback() 
             print(f"--- ERRO AO SALVAR REGRA: {e} ---")
@@ -317,26 +324,22 @@ def create_app():
     @app.route('/api/bulk-save-rules', methods=['POST'])
     @jwt_required()
     def bulk_save_rules():
+        # (Sem alterações)
         current_user_id = get_jwt_identity()
         data = request.get_json()
         rules = data.get('rules', [])
-
         if not rules:
             return jsonify({"msg": "Nenhuma regra para salvar."}), 400
-
         try:
             for rule_data in rules:
                 entidade = rule_data.get('entidade')
                 categoria = rule_data.get('categoria')
-
                 if not entidade or not categoria:
                     continue 
-
                 regra_existente = CategorizationRule.query.filter_by(
                     user_id=current_user_id, 
                     entity_name=entidade
                 ).first()
-
                 if regra_existente:
                     regra_existente.category = categoria
                 else:
@@ -346,10 +349,8 @@ def create_app():
                         category=categoria
                     )
                     db.session.add(nova_regra)
-            
             db.session.commit()
             return jsonify({"msg": f"{len(rules)} regras salvas/atualizadas com sucesso!"}), 200
-
         except Exception as e:
             db.session.rollback()
             print(f"--- ERRO AO SALVAR REGRAS EM LOTE: {e} ---")
@@ -358,13 +359,12 @@ def create_app():
     @app.route('/api/generate-report', methods=['POST'])
     @jwt_required()
     def generate_report():
+        # (Sem alterações)
         current_user_id = get_jwt_identity()
         data = request.get_json()
         period = data.get('period', 'this_month') 
-        
         print(f"--- [IA Relatório] Gerando relatório para Usuário {current_user_id} no período {period} ---")
 
-        # (Lógica de busca de datas, sem alterações)
         today = date.today()
         end_date = today
         if period == 'this_month':
@@ -380,19 +380,14 @@ def create_app():
         period_duration = end_date - start_date
         previous_end_date = start_date - timedelta(days=1)
         previous_start_date = previous_end_date - period_duration
-
         transacoes_atuais_db = Transaction.query.filter(Transaction.user_id == current_user_id, Transaction.date.between(start_date, end_date)).all()
         transacoes_anteriores_db = Transaction.query.filter(Transaction.user_id == current_user_id, Transaction.date.between(previous_start_date, previous_end_date)).all()
-
         df_atual = pd.DataFrame([t.__dict__ for t in transacoes_atuais_db]).drop(columns=['_sa_instance_state'], errors='ignore')
         df_anterior = pd.DataFrame([t.__dict__ for t in transacoes_anteriores_db]).drop(columns=['_sa_instance_state'], errors='ignore')
-        
         for df in [df_atual, df_anterior]:
             if not df.empty:
                 df.rename(columns={'date': 'Data', 'description': 'Descrição', 'value': 'Valor', 'entity': 'Entidade', 'category': 'Categoria'}, inplace=True)
 
-        # --- [ATUALIZAÇÃO V4.0] ---
-        # Passa o 'period_name' também para o gerador de relatório
         analise_completa = analisar_fluxo_de_caixa_comparativo(
             df_atual, 
             df_anterior, 
@@ -400,17 +395,12 @@ def create_app():
             app=app, 
             period_name=period
         )
-        # --- [FIM DA ATUALIZAÇÃO] ---
-        
         if not gerar_sumario_ia:
             return jsonify({"msg": "Função de IA não está disponível."}), 500
-            
         try:
             sumario_texto = gerar_sumario_ia(analise_completa)
             print(f"--- [IA Relatório] Relatório gerado com sucesso. ---")
-            
             return jsonify({"report_text": sumario_texto})
-            
         except Exception as e:
             print(f"--- [IA Relatório] ERRO: {e} ---")
             return jsonify({"msg": f"Erro ao gerar relatório da IA: {e}"}), 500
@@ -418,10 +408,7 @@ def create_app():
     @app.route('/api/category-types', methods=['GET'])
     @jwt_required()
     def get_category_types():
-        """
-        Busca todas as categorias únicas do usuário e seus tipos (Fixo, Variável)
-        para preencher a página de configuração.
-        """
+        # (Sem alterações... exceto a correção do "Ovo e a Galinha")
         current_user_id = get_jwt_identity()
         
         try:
@@ -431,13 +418,22 @@ def create_app():
             categorias_unicas_query = db.session.query(Transaction.category)\
                 .filter(Transaction.user_id == current_user_id, Transaction.category != None)\
                 .distinct()
-                
-            categorias_unicas = [row[0] for row in categorias_unicas_query.all()]
+            
+            # 1. Pega categorias do banco (pode estar vazio)
+            categorias_unicas_db = [row[0] for row in categorias_unicas_query.all()]
+            
+            # --- [CORREÇÃO V5.2] "Ovo e a Galinha" ---
+            # 2. Funde as listas (do banco + padrão)
+            categorias_set = set(DEFAULT_CATEGORIES)
+            categorias_set.update(categorias_unicas_db)
+            categorias_unicas_totais = list(categorias_set)
+            # --- [FIM DA CORREÇÃO] ---
             
             lista_final_tipos = []
             categorias_processadas = set() 
 
-            for category_name in categorias_unicas:
+            # 3. Usa a lista total para construir a resposta
+            for category_name in categorias_unicas_totais:
                 if category_name not in categorias_processadas:
                     tipo_atribuido = mapa_tipos_salvos.get(category_name, 'NaoClassificado') 
                     lista_final_tipos.append({
@@ -446,13 +442,14 @@ def create_app():
                     })
                     categorias_processadas.add(category_name)
                 
+            # (Este loop agora é redundante, mas não faz mal)
             for category_name, type in mapa_tipos_salvos.items():
                 if category_name not in categorias_processadas:
-                         lista_final_tipos.append({
+                        lista_final_tipos.append({
                         "category_name": category_name,
                         "type": type
                     })
-                         categorias_processadas.add(category_name)
+                        categorias_processadas.add(category_name)
 
             return jsonify(lista_final_tipos), 200
 
@@ -465,33 +462,23 @@ def create_app():
     @app.route('/api/save-category-types', methods=['POST'])
     @jwt_required()
     def save_category_types():
-        """
-        Salva (ou atualiza) os tipos de categoria (Fixo, Variável, Receita)
-        para um usuário. Recebe uma lista de objetos.
-        """
+        # (Sem alterações)
         current_user_id = get_jwt_identity()
         data = request.get_json()
-        
         if not data or not isinstance(data, list):
             return jsonify({"erro": "Formato de dados inválido. Esperava uma lista."}), 400
-
         try:
             tipos_existentes_db = CategoryType.query.filter_by(user_id=current_user_id).all()
             mapa_tipos_db = {tipo.category_name: tipo for tipo in tipos_existentes_db}
-            
             tipos_para_adicionar = []
             count_atualizados = 0
-
             for item in data:
                 category_name = item.get('category_name')
                 new_type = item.get('type')
-
                 if not category_name or not new_type:
                     continue 
-                    
-                if new_type not in ['Receita', 'Custo Fixo', 'Custo Variável', 'NaoClassificado']:
+                if new_type not in ['Receita', 'Custo Fixo', 'Custo Variável', 'Despesa Pessoal', 'NaoClassificado']:
                     continue 
-
                 if category_name in mapa_tipos_db:
                     regra_existente = mapa_tipos_db[category_name]
                     if regra_existente.type != new_type:
@@ -504,45 +491,31 @@ def create_app():
                         user_id=current_user_id
                     )
                     tipos_para_adicionar.append(nova_regra_tipo)
-
             if tipos_para_adicionar:
                 db.session.add_all(tipos_para_adicionar)
-                
             db.session.commit()
-            
             msg = f"{len(tipos_para_adicionar)} novos tipos de categoria salvos e {count_atualizados} atualizados."
             print(f"--- [TIPOS DE CATEGORIA] {msg} para usuário {current_user_id} ---")
             return jsonify({"msg": msg}), 200
-
         except Exception as e:
             db.session.rollback()
             print(f"--- ERRO AO SALVAR TIPOS DE CATEGORIA: {e} ---")
             print(traceback.format_exc())
             return jsonify({"erro": "Erro interno ao salvar os tipos de categoria."}), 500
 
-    # --- [INÍCIO DAS NOVAS ROTAS V4.0 (Metas)] ---
-
     @app.route('/api/metas', methods=['GET'])
     @jwt_required()
     def get_metas():
-        """
-        Busca as metas salvas pelo usuário.
-        """
+        # (Sem alterações)
         current_user_id = get_jwt_identity()
-        period = request.args.get('period', 'this_month') # Pega o período da query
-        
+        period = request.args.get('period', 'this_month')
         try:
             metas_db = Meta.query.filter_by(
                 user_id=current_user_id,
                 period=period
             ).all()
-            
-            # Converte as metas para um formato de mapa (dicionário)
-            # Ex: { "receitaTotal": 30000, "lucroLiquido": 5000 }
             mapa_metas = {meta.kpi_name: meta.target_value for meta in metas_db}
-            
             return jsonify(mapa_metas), 200
-
         except Exception as e:
             print(f"--- ERRO AO BUSCAR METAS: {e} ---")
             print(traceback.format_exc())
@@ -551,47 +524,31 @@ def create_app():
     @app.route('/api/metas', methods=['POST'])
     @jwt_required()
     def save_metas():
-        """
-        Salva ou atualiza as metas do usuário para um período específico.
-        Recebe um objeto (mapa) de metas.
-        Ex: { "period": "this_month", "metas": { "receitaTotal": 30000, "lucroLiquido": 5000 } }
-        """
+        # (Sem alterações)
         current_user_id = get_jwt_identity()
         data = request.get_json()
-        
         period = data.get('period')
         metas_map = data.get('metas')
-
         if not period or not isinstance(metas_map, dict):
             return jsonify({"erro": "Formato de dados inválido."}), 400
-
         try:
-            # 1. Busca todas as metas existentes para este usuário E período
             metas_existentes_db = Meta.query.filter_by(
                 user_id=current_user_id,
                 period=period
             ).all()
             mapa_metas_db = {meta.kpi_name: meta for meta in metas_existentes_db}
-            
             novas_metas = []
             count_atualizados = 0
-
-            # 2. Itera sobre as metas recebidas do frontend
             for kpi_name, target_value in metas_map.items():
-                
-                # Tenta converter o valor para float. Se for nulo ou inválido, pula.
                 try:
                     target_float = float(target_value)
                 except (ValueError, TypeError):
                     continue 
-
-                # Se a meta já existe no DB, atualiza o valor
                 if kpi_name in mapa_metas_db:
                     meta_existente = mapa_metas_db[kpi_name]
                     if meta_existente.target_value != target_float:
                         meta_existente.target_value = target_float
                         count_atualizados += 1
-                # Se é uma nova meta, cria um novo objeto
                 else:
                     nova_meta = Meta(
                         user_id=current_user_id,
@@ -600,26 +557,18 @@ def create_app():
                         target_value=target_float
                     )
                     novas_metas.append(nova_meta)
-
-            # 3. Adiciona as novas de uma vez
             if novas_metas:
                 db.session.add_all(novas_metas)
-                
-            # 4. Salva tudo
             db.session.commit()
-            
             msg = f"{len(novas_metas)} novas metas salvas e {count_atualizados} atualizadas."
             print(f"--- [METAS] {msg} para usuário {current_user_id} ---")
             return jsonify({"msg": msg}), 200
-
         except Exception as e:
             db.session.rollback()
             print(f"--- ERRO AO SALVAR METAS: {e} ---")
             print(traceback.format_exc())
             return jsonify({"erro": "Erro interno ao salvar as metas."}), 500
             
-    # --- [FIM DAS NOVAS ROTAS V4.0 (Metas)] ---
-
     @app.cli.command("create-db")
     def create_db():
         with app.app_context():
