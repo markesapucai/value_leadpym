@@ -2,64 +2,101 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 
-// Função auxiliar para formatar moeda (copiada do Dashboard)
+// Função auxiliar para formatar moeda
 const formatarMoeda = (valor) => {
     if (typeof valor !== 'number') return 'R$ 0,00';
     return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 };
 
-// --- [NOVO] Componente de Linha do DRE ---
-const DreRow = ({ label, value, baseValue, isPositive = false, isIndented = false, isBold = false, isTotal = false }) => {
-    // A 'baseValue' é a Receita Total (R$ 100)
-    const percent = (baseValue && baseValue !== 0) ? (value / baseValue) * 100 : 0;
+// --- [ATUALIZADO V5.5] Componente de Linha do DRE ---
+// Agora mostra 4 colunas: Descrição, Orçado, Realizado, e Diferença
+const DreRow = ({
+    label,
+    realizado, // Valor Atual
+    orcado,   // Valor do Orçamento (pode ser null ou undefined)
+    baseValue, // Receita Total (para A.V.)
+    isPositive = false,
+    isIndented = false,
+    isBold = false,
+    isTotal = false
+}) => {
 
-    let valueColor = 'var(--cor-texto-claro)';
-    if (isPositive) {
-        valueColor = 'var(--cor-sucesso-verde)';
-    } else if (value < 0) {
-        valueColor = 'var(--cor-erro-vermelho)';
+    // 1. Análise Vertical (Realizado / Receita Total)
+    // eslint-disable-next-line no-unused-vars
+    const percentAV = (baseValue && baseValue !== 0) ? (realizado / baseValue) * 100 : 0;
+
+    // 2. Análise Horizontal (Realizado - Orçado)
+    let diferenca = null;
+    let difColor = 'var(--cor-texto-claro)';
+
+    // Só calcula a diferença se o 'orcado' foi definido (não é null/undefined)
+    if (orcado !== null && orcado !== undefined) {
+        diferenca = realizado - orcado;
+
+        // Lógica de cor:
+        // Se for Receita (isPositive), uma diferença positiva (ganhou a mais) é BOA (Verde)
+        // Se for Despesa (!isPositive), uma diferença positiva (gastou a mais) é RUIM (Vermelha)
+        const isDifGood = isPositive ? (diferenca >= 0) : (diferenca <= 0);
+        difColor = isDifGood ? 'var(--cor-sucesso-verde)' : 'var(--cor-erro-vermelho)';
     }
+
+    // Cor do valor Realizado
+    let realColor = 'var(--cor-texto-claro)';
+    if (isPositive) realColor = 'var(--cor-sucesso-verde)';
+    else if (realizado < 0) realColor = 'var(--cor-erro-vermelho)';
 
     const style = {
         padding: '0.75rem 1rem',
         borderBottom: '1px solid var(--cor-borda-leve)',
-        display: 'flex',
-        justifyContent: 'space-between',
+        display: 'grid', // <-- MUDANÇA PARA GRID
+        // Colunas: Descrição | Orçado | Realizado | Diferença
+        gridTemplateColumns: '2.5fr 1.5fr 1.5fr 1.5fr',
+        alignItems: 'center',
         fontWeight: isBold ? '700' : '400',
         backgroundColor: isTotal ? 'rgba(255, 255, 255, 0.03)' : 'transparent'
     };
 
+    const cellStyleRight = { textAlign: 'right' };
+
     return (
         <div style={style}>
+            {/* Coluna 1: Descrição */}
             <span style={{ paddingLeft: isIndented ? '1.5rem' : '0' }}>{label}</span>
-            <div style={{ textAlign: 'right' }}>
-                <span style={{ color: valueColor, minWidth: '120px', display: 'inline-block', textAlign: 'right' }}>
-                    {formatarMoeda(value)}
-                </span>
-                <span style={{ minWidth: '60px', display: 'inline-block', textAlign: 'right', color: 'var(--cor-texto-claro)', opacity: 0.7, fontSize: '0.9rem', paddingLeft: '1rem' }}>
-                    {percent.toFixed(1)}%
-                </span>
-            </div>
+
+            {/* Coluna 2: Orçado */}
+            <span style={{ ...cellStyleRight, color: 'var(--cor-texto-claro)', opacity: 0.7 }}>
+                {/* Mostra '---' se o orçamento não foi definido para este item */}
+                {orcado !== null && orcado !== undefined ? formatarMoeda(orcado) : '---'}
+            </span>
+
+            {/* Coluna 3: Realizado */}
+            <span style={{ ...cellStyleRight, color: realColor, fontWeight: '700' }}>
+                {formatarMoeda(realizado)}
+            </span>
+
+            {/* Coluna 4: Diferença (Orçado vs Realizado) */}
+            <span style={{ ...cellStyleRight, color: difColor, fontSize: '0.9rem' }}>
+                {diferenca !== null ? formatarMoeda(diferenca) : '---'}
+            </span>
         </div>
     );
 };
+// --- [FIM DA ATUALIZAÇÃO] ---
 
-// --- [NOVA PÁGINA] O Componente Principal do DRE ---
+
 function DREPage() {
     const [analysisData, setAnalysisData] = useState(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState(null);
     const [selectedPeriod, setSelectedPeriod] = useState('this_month');
 
-    // Hook para buscar os dados (exatamente igual ao Dashboard)
+    // Hook para buscar os dados (sem alterações)
     useEffect(() => {
         const fetchDashboardData = async () => {
             setIsLoading(true);
             setError(null);
             const token = localStorage.getItem('authToken');
-
-            // Reutilizamos a mesma rota, pois ela já tem todos os dados
-            let url = `http://127.0.0.1:5000/api/dashboard-data?period=${selectedPeriod}`;
+            let url = `http://127.0.0.1:5000/api-dashboard-data?period=${selectedPeriod}`;
 
             try {
                 const response = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
@@ -74,9 +111,9 @@ function DREPage() {
             }
         };
         fetchDashboardData();
-    }, [selectedPeriod]); // Roda de novo se 'selectedPeriod' mudar
+    }, [selectedPeriod]);
 
-    // Renderiza o seletor de período
+    // Renderiza o seletor de período (sem alterações)
     const renderPeriodSelector = () => (
         <div style={{ marginBottom: '1rem', textAlign: 'right' }}>
             <label style={{ color: 'var(--cor-texto-claro)', marginRight: '10px' }}>Período: </label>
@@ -98,7 +135,7 @@ function DREPage() {
         </div>
     );
 
-    // Renderiza o Relatório DRE
+    // --- [ATUALIZADO V5.5] Renderiza o Relatório DRE ---
     const renderDRE = () => {
         if (isLoading) return <p>Carregando relatório...</p>;
         if (error) return <p style={{ color: 'red' }}>Erro: {error}</p>;
@@ -107,6 +144,8 @@ function DREPage() {
         }
 
         const kpis = analysisData.analise.kpis;
+        // Pega o novo mapa de orçamento (enviado pelo o_script_universal)
+        const orcamento = analysisData.analise.orcamento || {};
         const receitaTotal = kpis.receitaTotal.current;
 
         return (
@@ -115,35 +154,37 @@ function DREPage() {
                 <div style={{
                     padding: '0.75rem 1rem',
                     backgroundColor: 'var(--cor-card-padrao)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
+                    display: 'grid', // <-- MUDANÇA PARA GRID
+                    gridTemplateColumns: '2.5fr 1.5fr 1.5fr 1.5fr', // 4 Colunas
                     fontWeight: '700'
                 }}>
                     <span>Descrição da Conta</span>
-                    <div style={{ textAlign: 'right' }}>
-                        <span style={{ minWidth: '120px', display: 'inline-block', textAlign: 'right' }}>Valor (R$)</span>
-                        <span style={{ minWidth: '60px', display: 'inline-block', textAlign: 'right', paddingLeft: '1rem' }}>A.V. (%)</span>
-                    </div>
+                    <span style={{ textAlign: 'right' }}>Orçado (R$)</span>
+                    <span style={{ textAlign: 'right' }}>Realizado (R$)</span>
+                    <span style={{ textAlign: 'right' }}>Diferença (R$)</span>
                 </div>
 
                 {/* Corpo do DRE */}
                 <div>
                     <DreRow
                         label="(+) Receita Operacional Bruta"
-                        value={receitaTotal}
+                        realizado={receitaTotal}
+                        orcado={orcamento.receitaTotal} // <-- [NOVO]
                         baseValue={receitaTotal}
                         isPositive={true}
                         isBold={true}
                     />
                     <DreRow
                         label="(-) Custos Variáveis"
-                        value={kpis.custosVariaveis.current}
+                        realizado={kpis.custosVariaveis.current}
+                        orcado={orcamento.custosVariaveis} // <-- [NOVO]
                         baseValue={receitaTotal}
                         isIndented={true}
                     />
                     <DreRow
                         label="(=) Margem de Contribuição"
-                        value={kpis.margemContribuicao.current}
+                        realizado={kpis.margemContribuicao.current}
+                        orcado={null} // Não orçamos isso, é um cálculo
                         baseValue={receitaTotal}
                         isPositive={kpis.margemContribuicao.current > 0}
                         isBold={true}
@@ -151,13 +192,15 @@ function DREPage() {
                     />
                     <DreRow
                         label="(-) Custos Fixos"
-                        value={kpis.custosFixos.current}
+                        realizado={kpis.custosFixos.current}
+                        orcado={orcamento.custosFixos} // <-- [NOVO]
                         baseValue={receitaTotal}
                         isIndented={true}
                     />
                     <DreRow
                         label="(=) Lucro Operacional (O Negócio)"
-                        value={kpis.lucroOperacional.current}
+                        realizado={kpis.lucroOperacional.current}
+                        orcado={null} // Não orçamos isso, é um cálculo
                         baseValue={receitaTotal}
                         isPositive={kpis.lucroOperacional.current > 0}
                         isBold={true}
@@ -165,32 +208,25 @@ function DREPage() {
                     />
                     <DreRow
                         label="(-) Despesas Pessoais (Retiradas)"
-                        value={kpis.custosPessoais.current}
+                        realizado={kpis.custosPessoais.current}
+                        orcado={orcamento.custosPessoais} // <-- [NOVO]
                         baseValue={receitaTotal}
                         isIndented={true}
                     />
                     <DreRow
                         label="(=) Lucro Líquido (Final)"
-                        value={kpis.lucroLiquido.current}
+                        realizado={kpis.lucroLiquido.current}
+                        orcado={null} // Não orçamos isso, é um cálculo
                         baseValue={receitaTotal}
                         isPositive={kpis.lucroLiquido.current > 0}
                         isBold={true}
                         isTotal={true}
                     />
-
-                    {/* Linha Bônus: Margem Líquida (para conferência) */}
-                    <DreRow
-                        label="(%) Margem Líquida"
-                        value={kpis.percentMargemLiquida.current}
-                        baseValue={100} // O valor aqui é o próprio percentual
-                        isPositive={kpis.percentMargemLiquida.current > 0}
-                        isIndented={true}
-                    />
-
                 </div>
             </div>
         );
     };
+    // --- [FIM DA ATUALIZAÇÃO] ---
 
     return (
         <div className="card" style={{ width: '80%', maxWidth: '900px' }}>
@@ -206,10 +242,10 @@ function DREPage() {
                 ← Voltar para o Dashboard
             </Link>
 
-            <h2 style={{ marginTop: 0 }}>DRE Gerencial (Demonstrativo de Resultados)</h2>
+            <h2 style={{ marginTop: 0 }}>DRE Gerencial (Orçado vs. Realizado)</h2>
             <p style={{ color: 'var(--cor-texto-claro)', opacity: 0.9 }}>
-                Este é o relatório estratégico do seu negócio. Ele mostra a "história" do seu lucro,
-                separando o que é custo da operação e o que é despesa pessoal.
+                Acompanhe o seu **Plano** (Orçado) contra a **Realidade** (Realizado).
+                Este é o principal relatório da sua assessoria mensal.
             </p>
 
             {renderPeriodSelector()}

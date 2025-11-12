@@ -1,4 +1,4 @@
-# Em: backend/models.py (VERSÃO V4.0 - COM METAS OKR)
+# Em: backend/models.py (VERSÃO V5.5 - COM SPLIT DE TRANSAÇÃO)
 
 from extensions import db
 import datetime
@@ -10,17 +10,16 @@ class User(db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.datetime.utcnow)
     
-    transactions = db.relationship('Transaction', back_populates='user', lazy=True, cascade="all, delete-orphan")
+    transactions = db.relationship('Transaction', back_populates='user', lazy=True, cascade="all, delete-orphan",
+                                    primaryjoin="and_(User.id==Transaction.user_id, Transaction.parent_transaction_id==None)") # Mostra apenas 'pais' ou 'normais'
+    
     rules = db.relationship('CategorizationRule', back_populates='user', lazy=True, cascade="all, delete-orphan")
     category_types = db.relationship('CategoryType', back_populates='user', lazy=True, cascade="all, delete-orphan")
-    
-    # --- [NOVO V4.0] ---
-    # Adiciona a relação com as Metas
     metas = db.relationship('Meta', back_populates='user', lazy=True, cascade="all, delete-orphan")
-    # --- [FIM DA MUDANÇA] ---
+    orcamentos = db.relationship('Orcamento', back_populates='user', lazy=True, cascade="all, delete-orphan")
 
 # ====================================================================
-# --- MODELO DE TRANSAÇÕES (Sem alterações) ---
+# --- MODELO DE TRANSAÇÕES (ATUALIZADO V5.5) ---
 # ====================================================================
 class Transaction(db.Model):
     __tablename__ = 'transactions'
@@ -34,10 +33,25 @@ class Transaction(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     user = db.relationship('User', back_populates='transactions')
 
-    __table_args__ = (db.UniqueConstraint('date', 'description', 'value', 'user_id', name='_user_transaction_uc'),)
+    # --- [NOVO V5.5] Colunas para o "Bisturi" (Split) ---
+    
+    # Marca a transação "pai" como 'True' depois de dividida
+    is_split = db.Column(db.Boolean, default=False, nullable=False, index=True)
+    
+    # Armazena o ID da transação "pai" (para as "filhas")
+    parent_transaction_id = db.Column(db.Integer, db.ForeignKey('transactions.id'), nullable=True, index=True)
+    
+    # Define a relação: uma "pai" pode ter várias "filhas"
+    children = db.relationship('Transaction', 
+                                backref=db.backref('parent', remote_side=[id]), 
+                                lazy=True, 
+                                cascade="all, delete-orphan")
+    # --- [FIM DA MUDANÇA] ---
+
+    __table_args__ = (db.UniqueConstraint('date', 'description', 'value', 'user_id', 'parent_transaction_id', name='_user_transaction_split_uc'),)
 
     def __repr__(self):
-        return f'<Transaction {self.id} | {self.date} | {self.description[:30]} | {self.value}>'
+        return f'<Transaction {self.id} | {self.description[:30]} | {self.value}>'
 # ====================================================================
 
 # --- MODELO DE REGRAS (Sem alterações) ---
@@ -59,34 +73,24 @@ class CategoryType(db.Model):
     user = db.relationship('User', back_populates='category_types')
     __table_args__ = (db.UniqueConstraint('category_name', 'user_id', name='_user_category_type_uc'),)
 
-    def __repr__(self):
-        return f'<CategoryType {self.category_name} = {self.type}>'
-
-# ====================================================================
-# --- [NOVO MODELO V4.0] TABELA DE METAS (OKR) ---
-# ====================================================================
+# --- MODELO DE METAS (Sem alterações) ---
 class Meta(db.Model):
-    """
-    Armazena as metas (objetivos) financeiros do usuário para um período.
-    Ex: Meta de 'receitaTotal' para 'this_month' é '30000'
-    """
     __tablename__ = 'metas'
     id = db.Column(db.Integer, primary_key=True)
-    
-    # O nome do KPI, ex: "receitaTotal", "lucroLiquido", "custosFixos"
     kpi_name = db.Column(db.String(100), nullable=False, index=True)
-    
-    # O período da meta, ex: "this_month", "last_90_days"
     period = db.Column(db.String(50), nullable=False, index=True)
-    
-    # O valor alvo que o usuário quer atingir
     target_value = db.Column(db.Float, nullable=False)
-    
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     user = db.relationship('User', back_populates='metas')
-
-    # Garante que um usuário só pode ter UMA meta por KPI e por PERÍODO
     __table_args__ = (db.UniqueConstraint('user_id', 'kpi_name', 'period', name='_user_kpi_period_uc'),)
 
-    def __repr__(self):
-        return f'<Meta {self.user_id} | {self.kpi_name} ({self.period}) = {self.target_value}>'
+# --- MODELO DE ORÇAMENTO (Sem alterações) ---
+class Orcamento(db.Model):
+    __tablename__ = 'orcamentos'
+    id = db.Column(db.Integer, primary_key=True)
+    item_name = db.Column(db.String(100), nullable=False, index=True) # Ex: 'receitaTotal' ou 'Fornecedores'
+    period = db.Column(db.String(50), nullable=False, index=True)
+    budget_value = db.Column(db.Float, nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    user = db.relationship('User', back_populates='orcamentos')
+    __table_args__ = (db.UniqueConstraint('user_id', 'item_name', 'period', name='_user_budget_item_uc'),)

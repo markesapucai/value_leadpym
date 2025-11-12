@@ -6,9 +6,12 @@ from flask_cors import CORS
 from dotenv import load_dotenv
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func 
+import math
 
-from models import User, CategorizationRule, Transaction, CategoryType, Meta
-from ai_handler import gerar_sumario_ia, sugerir_categoria_ia, get_entity_from_ai, get_column_mapping_from_ai # Mantendo a importação antiga
+# --- [ATUALIZADO V5.0] Importa o novo modelo de Orçamento ---
+from models import User, CategorizationRule, Transaction, CategoryType, Meta, Orcamento
+# --- [ATUALIZADO V5.0] Remove a importação da IA obsoleta ---
+from ai_handler import gerar_sumario_ia, sugerir_categoria_ia, get_entity_from_ai 
 from parsers import parse_universal_extrato, extrair_entidade_hibrida, _detectar_mapeamento_automatico
 from o_script_universal import analisar_fluxo_de_caixa_comparativo
 from datetime import datetime, date, timedelta
@@ -22,8 +25,7 @@ from dateutil.relativedelta import relativedelta
 from o_script_universal import analisar_fluxo_de_caixa
 load_dotenv()
 
-# --- [NOVO V5.2] LISTA DE CATEGORIAS PADRÃO ---
-# Esta lista "quebra" o problema do "Ovo e a Galinha"
+# (DEFAULT_CATEGORIES e create_app() sem alterações)
 DEFAULT_CATEGORIES = [
     'Receita',
     'Fornecedores',
@@ -35,7 +37,6 @@ DEFAULT_CATEGORIES = [
     'Despesa Pessoal',
     'Outras Despesas'
 ]
-# --- [FIM DA MUDANÇA] ---
 
 def create_app():
     app = Flask(__name__)
@@ -55,6 +56,7 @@ def create_app():
     db.init_app(app)
     jwt = JWTManager(app)
 
+    # --- (Rotas /register, /login, /upload, /dashboard-data - Sem alterações) ---
     @app.route('/register', methods=['POST'])
     def register():
         # (Sem alterações)
@@ -191,7 +193,7 @@ def create_app():
                         description=row['Descrição'],
                         value=row['Valor'],
                         entity=row['Entidade'],
-                        category=row.get('Categoria'), # Pega 'Categoria' (maiúsculo) e salva em 'category' (minúsculo)
+                        category=row.get('Categoria'), 
                         user_id=current_user_id
                     )
                     new_transactions_to_add.append(nova_transacao)
@@ -242,40 +244,41 @@ def create_app():
         previous_end_date = start_date - timedelta(days=1)
         previous_start_date = previous_end_date - period_duration
         
-        print(f"--- [DASHBOARD V3] Buscando dados para Usuário {current_user_id} ---")
-        print(f"--- [DASHBOARD V3] Período: {start_date} a {end_date} | Filtro: {category_filter} ---")
+        print(f"--- [DASHBOARD V5.5] Buscando dados para Usuário {current_user_id} ---")
+        print(f"--- [DASHBOARD V5.5] Período: {start_date} a {end_date} | Filtro: {category_filter} ---")
 
+        # --- [MUDANÇA V5.5] Adiciona o filtro is_split == False ---
         query_atual = Transaction.query.filter(
             Transaction.user_id == current_user_id,
-            Transaction.date.between(start_date, end_date)
+            Transaction.date.between(start_date, end_date),
+            Transaction.is_split == False  # <-- IGNORA "PAIS" DIVIDIDOS
         )
         if category_filter and category_filter != 'all':
             query_atual = query_atual.filter(Transaction.category == category_filter)
         transacoes_atuais_db = query_atual.all()
         
-        transacoes_anteriores_db = Transaction.query.filter(Transaction.user_id == current_user_id, Transaction.date.between(previous_start_date, previous_end_date)).all()
+        # --- [MUDANÇA V5.5] Adiciona o filtro is_split == False ---
+        transacoes_anteriores_db = Transaction.query.filter(
+            Transaction.user_id == current_user_id, 
+            Transaction.date.between(previous_start_date, previous_end_date),
+            Transaction.is_split == False # <-- IGNORA "PAIS" DIVIDIDOS
+        ).all()
+        # --- [FIM DA MUDANÇA] ---
 
         df_atual = pd.DataFrame([t.__dict__ for t in transacoes_atuais_db]).drop(columns=['_sa_instance_state'], errors='ignore')
         df_anterior = pd.DataFrame([t.__dict__ for t in transacoes_anteriores_db]).drop(columns=['_sa_instance_state'], errors='ignore')
         
-        # --- [CORREÇÃO V5.2] "Ovo e a Galinha" ---
         available_categories_from_db = []
         if not df_atual.empty and 'category' in df_atual.columns:
-            # 1. Pega categorias do banco (que podem estar vazias no início)
             available_categories_from_db = list(df_atual['category'].dropna().unique())
 
-        # 2. Funde as categorias do banco com as Padrão (DEFAULT_CATEGORIES)
-        # O set() garante que não haverá duplicatas
         available_categories_set = set(DEFAULT_CATEGORIES)
         available_categories_set.update(available_categories_from_db)
         
-        # 3. Envia a lista completa e ordenada para o frontend
         available_categories = sorted(list(available_categories_set))
-        # --- [FIM DA CORREÇÃO] ---
 
         for df in [df_atual, df_anterior]:
             if not df.empty:
-                # O script universal espera 'Categoria' (maiúsculo)
                 df.rename(columns={'date': 'Data', 'description': 'Descrição', 'value': 'Valor', 'entity': 'Entidade', 'category': 'Categoria'}, inplace=True)
 
         resultado_analise = analisar_fluxo_de_caixa_comparativo(
@@ -288,7 +291,7 @@ def create_app():
         
         return jsonify({
             "analise": resultado_analise,
-            "availableCategories": available_categories # <-- Agora NUNCA estará vazia
+            "availableCategories": available_categories 
         })
 
 
@@ -408,31 +411,21 @@ def create_app():
     @app.route('/api/category-types', methods=['GET'])
     @jwt_required()
     def get_category_types():
-        # (Sem alterações... exceto a correção do "Ovo e a Galinha")
+        # (Sem alterações)
         current_user_id = get_jwt_identity()
-        
         try:
             tipos_salvos_db = CategoryType.query.filter_by(user_id=current_user_id).all()
             mapa_tipos_salvos = {tipo.category_name: tipo.type for tipo in tipos_salvos_db}
-
             categorias_unicas_query = db.session.query(Transaction.category)\
                 .filter(Transaction.user_id == current_user_id, Transaction.category != None)\
                 .distinct()
-            
-            # 1. Pega categorias do banco (pode estar vazio)
             categorias_unicas_db = [row[0] for row in categorias_unicas_query.all()]
-            
-            # --- [CORREÇÃO V5.2] "Ovo e a Galinha" ---
-            # 2. Funde as listas (do banco + padrão)
             categorias_set = set(DEFAULT_CATEGORIES)
             categorias_set.update(categorias_unicas_db)
             categorias_unicas_totais = list(categorias_set)
-            # --- [FIM DA CORREÇÃO] ---
             
             lista_final_tipos = []
             categorias_processadas = set() 
-
-            # 3. Usa a lista total para construir a resposta
             for category_name in categorias_unicas_totais:
                 if category_name not in categorias_processadas:
                     tipo_atribuido = mapa_tipos_salvos.get(category_name, 'NaoClassificado') 
@@ -442,7 +435,6 @@ def create_app():
                     })
                     categorias_processadas.add(category_name)
                 
-            # (Este loop agora é redundante, mas não faz mal)
             for category_name, type in mapa_tipos_salvos.items():
                 if category_name not in categorias_processadas:
                         lista_final_tipos.append({
@@ -450,9 +442,7 @@ def create_app():
                         "type": type
                     })
                         categorias_processadas.add(category_name)
-
             return jsonify(lista_final_tipos), 200
-
         except Exception as e:
             db.session.rollback()
             print(f"--- ERRO AO BUSCAR TIPOS DE CATEGORIA: {e} ---")
@@ -569,6 +559,174 @@ def create_app():
             print(traceback.format_exc())
             return jsonify({"erro": "Erro interno ao salvar as metas."}), 500
             
+    # --- [INÍCIO DAS NOVAS ROTAS V5.0 (Orçamento)] ---
+    
+    @app.route('/api/orcamento', methods=['GET'])
+    @jwt_required()
+    def get_orcamento():
+        """
+        Busca os valores orçados (budget) salvos pelo usuário para um período.
+        """
+        current_user_id = get_jwt_identity()
+        period = request.args.get('period', 'this_month')
+        
+        try:
+            orcamentos_db = Orcamento.query.filter_by(
+                user_id=current_user_id,
+                period=period
+            ).all()
+            
+            # Retorna um mapa (dict) de {item_name: budget_value}
+            mapa_orcamento = {item.item_name: item.budget_value for item in orcamentos_db}
+            
+            return jsonify(mapa_orcamento), 200
+
+        except Exception as e:
+            print(f"--- ERRO AO BUSCAR ORÇAMENTO: {e} ---")
+            print(traceback.format_exc())
+            return jsonify({"erro": "Erro ao buscar orçamento."}), 500
+
+    @app.route('/api/orcamento', methods=['POST'])
+    @jwt_required()
+    def save_orcamento():
+        """
+        Salva ou atualiza os valores orçados (budget) do usuário para um período.
+        Recebe um objeto (mapa) de orçamentos.
+        """
+        current_user_id = get_jwt_identity()
+        data = request.get_json()
+        
+        period = data.get('period')
+        orcamento_map = data.get('orcamento') # Espera um { "receitaTotal": 10000, "Fornecedores": 5000 }
+
+        if not period or not isinstance(orcamento_map, dict):
+            return jsonify({"erro": "Formato de dados inválido."}), 400
+
+        try:
+            # 1. Busca todos os itens de orçamento existentes para este período
+            orcamentos_existentes_db = Orcamento.query.filter_by(
+                user_id=current_user_id,
+                period=period
+            ).all()
+            mapa_orcamentos_db = {item.item_name: item for item in orcamentos_existentes_db}
+            
+            novos_itens = []
+            count_atualizados = 0
+
+            # 2. Itera no mapa recebido do frontend
+            for item_name, budget_value in orcamento_map.items():
+                
+                try:
+                    # Garante que o valor é um float
+                    budget_float = float(budget_value)
+                except (ValueError, TypeError):
+                    continue # Pula se o valor não for um número (ex: string vazia)
+
+                # Se o item já existe no DB, atualiza
+                if item_name in mapa_orcamentos_db:
+                    item_existente = mapa_orcamentos_db[item_name]
+                    if item_existente.budget_value != budget_float:
+                        item_existente.budget_value = budget_float
+                        count_atualizados += 1
+                # Se é um item novo, cria
+                else:
+                    novo_item = Orcamento(
+                        user_id=current_user_id,
+                        period=period,
+                        item_name=item_name,
+                        budget_value=budget_float
+                    )
+                    novos_itens.append(novo_item)
+
+            if novos_itens:
+                db.session.add_all(novos_itens)
+                
+            db.session.commit()
+            
+            msg = f"{len(novos_itens)} novos itens de orçamento salvos e {count_atualizados} atualizados."
+            print(f"--- [ORÇAMENTO] {msg} para usuário {current_user_id} ---")
+            return jsonify({"msg": msg}), 200
+
+        except Exception as e:
+            db.session.rollback()
+            print(f"--- ERRO AO SALVAR ORÇAMENTO: {e} ---")
+            print(traceback.format_exc())
+            return jsonify({"erro": "Erro interno ao salvar o orçamento."}), 500
+            
+    #@app.route('/api/transaction/<int:tx_id>/split', methods=['POST'])
+    @jwt_required()
+    def split_transaction(tx_id):
+        """
+        Divide uma transação "pai" em múltiplas transações "filhas".
+        Marca a "pai" como 'is_split = True' e cria as novas.
+        """
+        current_user_id = get_jwt_identity()
+        data = request.get_json()
+        
+        # Espera: {'splits': [{'value': 1000, 'category': 'Custo Op', 'description': 'desc 1'}, {'value': 500, 'category': 'Pessoal', 'description': 'desc 2'}]}
+        splits = data.get('splits') 
+
+        if not splits or not isinstance(splits, list) or len(splits) < 2:
+            return jsonify({"erro": "A divisão deve conter pelo menos duas novas transações."}), 400
+
+        try:
+            # 1. Encontra a transação "pai" (usando db.session.get para busca por PK)
+            parent_tx = db.session.get(Transaction, tx_id)
+
+            if not parent_tx or str(parent_tx.user_id) != current_user_id:
+                return jsonify({"erro": "Transação original não encontrada."}), 404
+            
+            if parent_tx.is_split:
+                return jsonify({"erro": "Esta transação já foi dividida."}), 400
+
+            # 2. Valida os valores (compara floats usando 'math.isclose' para segurança)
+            total_split_value = sum(float(s.get('value', 0)) for s in splits)
+            
+            if not math.isclose(abs(total_split_value), abs(parent_tx.value)):
+                return jsonify({"erro": f"A soma das divisões (R$ {total_split_value:.2f}) não bate com o valor original (R$ {parent_tx.value:.2f})."}), 400
+
+            # 3. Cria as transações "filhas"
+            new_child_transactions = []
+            for split_data in splits:
+                if not split_data.get('category') or not split_data.get('value'):
+                    raise ValueError("Cada divisão deve ter 'value' e 'category'.")
+                
+                # Garante que o valor da "filha" tenha o mesmo sinal da "pai"
+                split_value = abs(float(split_data['value']))
+                if parent_tx.value < 0:
+                    split_value = -split_value
+
+                child_tx = Transaction(
+                    date=parent_tx.date,
+                    description=split_data.get('description') or f"[DIVISÃO] {parent_tx.description}",
+                    value=split_value,
+                    entity=parent_tx.entity, # Herda a entidade da mãe
+                    category=split_data['category'],
+                    user_id=current_user_id,
+                    parent_transaction_id=parent_tx.id # Link para a "mãe"
+                )
+                new_child_transactions.append(child_tx)
+
+            # 4. Marca a "pai" como dividida
+            parent_tx.is_split = True
+            db.session.add(parent_tx)
+            db.session.add_all(new_child_transactions)
+            
+            # 5. Comita a transação inteira (Tudo ou Nada)
+            db.session.commit()
+            
+            print(f"--- [SPLIT] Transação {parent_tx.id} dividida em {len(new_child_transactions)} filhas para usuário {current_user_id} ---")
+            return jsonify({"msg": "Transação dividida com sucesso!"}), 200
+
+        except ValueError as ve:
+            db.session.rollback()
+            return jsonify({"erro": str(ve)}), 400
+        except Exception as e:
+            db.session.rollback()
+            print(f"--- ERRO CRÍTICO AO DIVIDIR TRANSAÇÃO: {traceback.format_exc()} ---")
+            return jsonify({"erro": "Erro interno ao salvar a divisão."}), 500
+    # --- [FIM DA NOVA ROTA V5.5] ---
+
     @app.cli.command("create-db")
     def create_db():
         with app.app_context():
