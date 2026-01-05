@@ -22,32 +22,32 @@ def extrair_entidade_hibrida(row):
     
     # --- [MUDANÇA 1: REGRA MAIS POTENTE] ---
     # Adicionamos uma regra para "Cliente - Nome"
-    match_cliente = re.search(r'CLIENTE - ([A-Z\sÇÃÕÉÍÁÚÂÊÔ&]+)', descricao_upper)
-    if match_cliente:
-        entidade_regex = match_cliente.group(1).strip()
-        if len(entidade_regex) > 2: return entidade_regex.title()
-    # --- [FIM DA MUDANÇA 1] ---
-
-    # (Regras antigas)
-    match_pix = re.search(r'PIX - (?:PARA|DE|QR CODE - .+? - CLIENTE):?\s*([A-Z\sÇÃÕÉÍÁÚÂÊÔ&]+?)(?: - CPF|\s*$)', descricao_upper)
+    match_pix = re.search(r'PIX.*?(?:-|P/|PARA|DE|CLIENTE|RECEBIDO|ENVIADO)[:\s]+([A-Z\sÇÃÕÉÍÁÚÂÊÔ&0-9\.\*]+)', descricao_upper)
     if match_pix:
-        entidade_regex = match_pix.group(1).strip()
-        if len(entidade_regex) > 2: return entidade_regex.title()
+        entidade = match_pix.group(1).strip()
+        # Limpa sujeira comum no final (ex: "- CPF...")
+        entidade = re.split(r'\s-\s(CPF|CNPJ|BCO|AG)', entidade)[0]
+        if len(entidade) > 2: return entidade.title()
 
-    match_card = re.search(r'COMPRA APROVADA NO SEU CARTAO FINAL \d+ EM ([\w\s.-]+?) NO VALOR', descricao_upper)
-    if match_card:
-        entidade_regex = match_card.group(1).strip()
-        if len(entidade_regex) > 2: return entidade_regex.title()
+    # 2. CLIENTE (A sua regra nova, mantida)
+    match_cliente = re.search(r'CLIENTE\s*[-:]\s*([A-Z\sÇÃÕÉÍÁÚÂÊÔ&]+)', descricao_upper)
+    if match_cliente: return match_cliente.group(1).strip().title()
 
-    match_pagto = re.search(r'PAGTO (?:COBRANCA|CONTA|BOLETO) - (.+)', descricao_upper)
+    # 3. PAGTO (Agora pega "PAGTO" + qualquer coisa)
+    match_pagto = re.search(r'PAGTO\s+(?:EFETUADO\s+)?[-:]?\s*([A-Z\sÇÃÕÉÍÁÚÂÊÔ&0-9\.\*]+)', descricao_upper)
     if match_pagto:
-        entidade_regex = match_pagto.group(1).strip()
-        if len(entidade_regex) > 2: return entidade_regex.title()
+        entidade = match_pagto.group(1).strip()
+        # Remove palavras chatas que o RegEx pegou junto (ex: "BOLETO")
+        entidade = re.sub(r'^(BOLETO|CONTA|COBRANCA|TITULO)\s+[-:]?\s*', '', entidade)
+        if len(entidade) > 2: return entidade.title()
 
-    match_ted = re.search(r'(?:TED|TEF) \d+ - (.+?) -', descricao_upper)
-    if match_ted:
-        entidade_regex = match_ted.group(1).strip()
-        if len(entidade_regex) > 2: return entidade_regex.title()
+    # 4. CARTÃO (Compra)
+    match_card = re.search(r'(?:COMPRA|PGTO|PAGAMENTO)?\s*(?:CARTAO|DEBITO|CREDITO).*?\s+([\w\s\.\*]+?)(?:\s+\d{2}/\d{2}|\s*$)', descricao_upper)
+    if match_card: return match_card.group(1).strip().title()
+
+    # 5. TED/DOC/TEF
+    match_ted = re.search(r'(?:TED|DOC|TEF)\s+.*?\s+[-:]\s+([A-Z\sÇÃÕÉÍÁÚÂÊÔ&]+)', descricao_upper)
+    if match_ted: return match_ted.group(1).strip().title()
 
     palavras_chave_conhecidas = ['IFOOD', 'UBER', 'GOOGLE', 'FACEBOOK', 'SPOTIFY', 'NETFLIX', 'HUBSPOT', 'CANVA']
     for chave in palavras_chave_conhecidas:

@@ -4,7 +4,7 @@ import './landing-page.css'; // Vamos criar este arquivo de CSS
 import Header from '../components/Header';
 
 // Você pode adicionar ícones da biblioteca react-icons (npm install react-icons)
-// import { FaChartLine, FaDollarSign, FaRobot } from 'react-icons/fa';
+// import { FaShieldAlt, FaPiggyBank, FaRocket } from 'react-icons/fa';
 
 function LandingPage() {
     return (
@@ -13,79 +13,87 @@ function LandingPage() {
             <section className="hero-section">
                 <div className="hero-content">
                     <h1 className="hero-headline">
-                        Pare de adivinhar. <br />
-                        Comece a <span className="highlight-text">controlar</span> sua empresa.
+                        Seu banco não entende seus números? <br />
+                        Nós <span className="highlight-text">traduzimos</span> seu extrato.
                     </h1>
                     <p className="hero-subheadline">
-                        O LeadPym é a primeira plataforma de consultoria aumentada.
-                        Faça o upload do seu extrato e receba um diagnóstico financeiro em 60 segundos.
+                        O LeadPym é a primeira plataforma de **Auditoria para Crédito**.
+                        Nós pegamos seu extrato caótico e o transformamos no "Dossiê de Crédito" que bancos e investidores precisam para aprovar seu capital.
                     </p>
                     <Link to="/register" className="cta-button">
-                        Iniciar Diagnóstico Gratuito
+                        {/* [MUDANÇA DE TEXTO] */}
+                        Gerar meu Diagnóstico de Prontidão
                     </Link>
-                    <small className="hero-small-text">Não precisa de cartão de crédito.</small>
+                    <small className="hero-small-text">Comece agora. Descubra o "Score" da sua empresa.</small>
                 </div>
                 <div className="hero-image-placeholder">
-                    {/* Você pode colocar um print do seu dashboard aqui */}
+                    {/* (Manteve) Sugestão: Use um print do DossiêPage ou do DREPage aqui */}
                     <img src="/dashboard-mockup.png" alt="Dashboard LeadPym" /> 
                 </div>
             </section>
 
             {/* Seção 2: O Problema */}
             <section className="problem-section">
-                <h2>O caos financeiro termina aqui.</h2>
-                <p>Planilhas complexas, dados perdidos, horas gastas tentando entender para onde foi o dinheiro...
-                    Todo empreendedor passa por isso. Você não está sozinho.
+                {/* [MUDANÇA DE TEXTO] Focado na dor do crédito e da mistura Pessoal/Empresa */}
+                <h2>Seu Lucro real está escondido (e o banco não vê).</h2>
+                <p>
+                    Você mistura contas pessoais e da empresa? Seu extrato é uma bagunça que o gerente do banco não entende?
+                    Você sabe que sua empresa dá lucro, mas não consegue *provar*? Você não está sozinho.
                 </p>
             </section>
 
-            {/* Seção 3: A Solução (Features) */}
+            {/* Seção 3: A Solução (Features - O "Ouro" traduzido) */}
             <section className="features-section">
+                {/* [MUDANÇA DE TEXTO] Focado no Nível 5 */}
                 <div className="feature-card">
-                    {/* <FaRobot size={40} className="feature-icon" /> */}
-                    <h3>Diagnóstico com IA</h3>
-                    <p>Nossa IA lê seu extrato, categoriza despesas, identifica fornecedores e gera um plano de ação para cortar custos.</p>
+                    {/* <FaShieldAlt size={40} className="feature-icon" /> */}
+                    <h3>Auditoria Empresa vs. Pessoal</h3>
+                    <p>Nosso "Bisturi" (Nível 9.1) separa o que é gasto do *negócio* (Custo Operacional) do que é *seu* (Retirada Pessoal). Descubra o `Lucro Operacional` real pela primeira vez.</p>
                 </div>
+                {/* [MUDANÇA DE TEXTO] Focado no Nível 3 */}
                 <div className="feature-card">
-                    {/* <FaChartLine size={40} className="feature-icon" /> */}
-                    <h3>KPIs em Tempo Real</h3>
-                    <p>Acompanhe Receita, Despesa e Lucro. Veja gráficos claros que mostram a saúde do seu negócio imediatamente.</p>
+                    {/* <FaPiggyBank size={40} className="feature-icon" /> */}
+                    <h3>Projeção de Caixa Real</h3>
+                    <p>Nossa "Bola de Cristal" usa seus dados reais para prever (com precisão) se você terá caixa para pagar as contas em 30 dias [cite: image_a3b737.png]. Chega de surpresas.</p>
                 </div>
+                {/* [MUDANÇA DE TEXTO] Focado no Nível 10 */}
                 <div className="feature-card">
-                    {/* <FaDollarSign size={40} className="feature-icon" /> */}
-                    <h3>Margem de Contribuição</h3>
-                    <p>Descubra quais produtos realmente dão lucro. Configure seus custos e saiba exatamente onde focar seus esforços de venda.</p>
+                    {/* <FaRocket size={40} className="feature-icon" /> */}
+                    <h3>Dossiê de Prontidão para Crédito</h3>
+                    <p>Prove seu valor. Geramos um `DRE Gerencial` e um `LeadPym Score` que mostram a bancos e investidores que sua empresa é saudável, disciplinada e pronta para receber capital.</p>
                 </div>
             </section>
 
             {/* Seção 4: Como Funciona */}
             <section className="how-it-works-section">
-                <h2>Como funciona a mágica?</h2>
+                <h2>A jornada para o seu "Score A+"</h2>
                 <div className="steps-container">
                     <div className="step-card">
                         <span>1</span>
-                        <h3>Upload</h3>
+                        <h3>Upload (O Caos)</h3>
                         <p>Exporte seu extrato bancário (CSV ou Excel) e suba na plataforma.</p>
                     </div>
                     <div className="step-card">
                         <span>2</span>
-                        <h3>Análise</h3>
-                        <p>Em 60 segundos, nossa IA processa tudo e monta seu dashboard interativo.</p>
+                        <h3>Análise (O Diagnóstico)</h3>
+                        <p>Em 60 segundos, nossa IA processa tudo e monta seu diagnóstico (Lucro Operacional, Margens, Projeção).</p>
                     </div>
                     <div className="step-card">
                         <span>3</span>
-                        <h3>Ação</h3>
-                        <p>Use o "Checklist de Prontidão" e gere um relatório de consultoria para tomar decisões que salvam dinheiro.</p>
+                        <h3>Ação (O Dossiê)</h3>
+                        {/* [MUDANÇA DE TEXTO] */}
+                        <p>Gere seu "Dossiê de Crédito" (Nível 10) e o Plano de Ação 10/10 da IA, mostrando *exatamente* o que fazer para melhorar seu 'Score'.</p>
                     </div>
                 </div>
             </section>
 
             {/* Seção 5: CTA Final */}
             <section className="final-cta-section">
-                <h2>Pronto para assumir o controle?</h2>
-                <p>Comece a tomar decisões baseadas em dados, não em achismos.</p>
+                {/* [MUDANÇA DE TEXTO] */}
+                <h2>Pronto para destravar seu crescimento?</h2>
+                <p>Pare de brigar com o gerente. Comece a falar a língua dos investidores.</p>
                 <Link to="/register" className="cta-button">
-                    Quero meu diagnóstico agora
+                    Quero meu Diagnóstico de Prontidão
                 </Link>
             </section>
         </div>

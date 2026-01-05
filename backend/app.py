@@ -726,13 +726,108 @@ def create_app():
             print(f"--- ERRO CRÍTICO AO DIVIDIR TRANSAÇÃO: {traceback.format_exc()} ---")
             return jsonify({"erro": "Erro interno ao salvar a divisão."}), 500
     # --- [FIM DA NOVA ROTA V5.5] ---
+    # --- [NOVO NÍVEL 10] Rota para o Dossiê de Crédito ---
+    @app.route('/api/dossie-data', methods=['GET'])
+    @jwt_required()
+    def get_dossie_data():
+        """
+        Coleta os KPIs dos últimos 6 meses para montar o Dossiê.
+        Esta é uma rota "pesada" que roda a análise 6x.
+        """
+        current_user_id = get_jwt_identity()
+        print(f"--- [DOSSIÊ N.10] Iniciando geração do Dossiê para Usuário {current_user_id} ---")
+        
+        try:
+            historico_kpis = []
+            today = date.today()
+            
+            # Loop pelos últimos 6 meses (de 5 meses atrás até o mês atual)
+            for i in range(5, -1, -1): # Loop: 5, 4, 3, 2, 1, 0
+                
+                # 1. Calcula o período (ex: Mês Atual, Mês-1, Mês-2...)
+                data_alvo = today - relativedelta(months=i)
+                period_name = f"{data_alvo.year}-{data_alvo.month:02d}" # Ex: "2025-11"
+                
+                start_date = data_alvo.replace(day=1)
+                end_date = (start_date + relativedelta(months=1)) - timedelta(days=1)
+                
+                # (Lógica de período anterior para 'change' - não essencial pro Dossiê, mas mantém a função)
+                period_duration = end_date - start_date
+                previous_end_date = start_date - timedelta(days=1)
+                previous_start_date = previous_end_date - period_duration
 
+                # 2. Busca os dados daquele mês (APENAS TRANSAÇÕES "LIMPAS")
+                transacoes_atuais_db = Transaction.query.filter(
+                    Transaction.user_id == current_user_id,
+                    Transaction.date.between(start_date, end_date),
+                    Transaction.is_split == False # <-- A MÁGICA DO N. 9.1
+                ).all()
+                
+                transacoes_anteriores_db = Transaction.query.filter(
+                    Transaction.user_id == current_user_id,
+                    Transaction.date.between(previous_start_date, previous_end_date),
+                    Transaction.is_split == False
+                ).all()
+
+                df_atual = pd.DataFrame([t.__dict__ for t in transacoes_atuais_db]).drop(columns=['_sa_instance_state'], errors='ignore')
+                df_anterior = pd.DataFrame([t.__dict__ for t in transacoes_anteriores_db]).drop(columns=['_sa_instance_state'], errors='ignore')
+
+                for df in [df_atual, df_anterior]:
+                    if not df.empty:
+                        df.rename(columns={'date': 'Data', 'description': 'Descrição', 'value': 'Valor', 'entity': 'Entidade', 'category': 'Categoria'}, inplace=True)
+                
+                # 3. Roda a análise COMPLETA para aquele mês
+                # (Passamos o period_name como "this_month" p/ buscar as Metas/Orçamento corretas se houver)
+                # (Idealmente, o period_name seria dinâmico, ex: "2025-11", mas simplificamos)
+                analise_mensal = analisar_fluxo_de_caixa_comparativo(
+                    df_atual, 
+                    df_anterior, 
+                    user_id=current_user_id, 
+                    app=app,
+                    period_name="this_month" # Simplificação: usa o orçamento/metas de "this_month" como base
+                )
+                
+                # 4. Salva os KPIs e o nome do período
+                analise_mensal['kpis']['period_name'] = period_name
+                historico_kpis.append(analise_mensal['kpis'])
+
+            # 5. Calcula o Score com base no histórico
+            score_final = calcular_leadpym_score(historico_kpis)
+            
+            print(f"--- [DOSSIÊ N.10] Dossiê gerado. Score: {score_final.get('nota')} ---")
+            
+            return jsonify({
+                "historico": historico_kpis,
+                "score": score_final
+            })
+
+        except Exception as e:
+            print(f"--- ERRO CRÍTICO AO GERAR DOSSIÊ: {traceback.format_exc()} ---")
+            return jsonify({"erro": "Erro interno ao gerar o dossiê de crédito."}), 500
+    # --- [FIM DO NÍVEL 10] ---
     @app.cli.command("create-db")
     def create_db():
         with app.app_context():
             db.create_all()
         print("Banco de dados inicializado!")
-        
+
+    @app.route('/fix-db-migration', methods=['GET'])
+    def fix_db_migration():
+        from sqlalchemy import text
+        try:
+            with app.app_context():
+                # 1. Adiciona a coluna is_split (se não existir)
+                db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS is_split BOOLEAN DEFAULT FALSE;"))
+                
+                # 2. Adiciona a coluna parent_transaction_id (se não existir)
+                db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS parent_transaction_id INTEGER REFERENCES transactions(id);"))
+                
+                db.session.commit()
+                return "SUCESSO: Colunas 'is_split' e 'parent_transaction_id' adicionadas ao banco!", 200
+        except Exception as e:
+            db.session.rollback()
+            return f"ERRO AO ATUALIZAR: {str(e)}", 500
+
     return app
 
 # --- 4. INICIALIZAÇÃO DO SERVIDOR ---

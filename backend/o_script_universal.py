@@ -330,5 +330,79 @@ def analisar_fluxo_de_caixa_comparativo(df_atual, df_anterior, user_id=None, app
     
     return analise_atual
 
+    # ====================================================================
+    # --- [NOVO NÍVEL 10] FUNÇÃO DE CÁLCULO DO SCORE ---
+    # ====================================================================
+    def calcular_leadpym_score(historico_kpis):
+        """
+        Calcula o "LeadPym Score" com base no histórico de KPIs dos últimos 6 meses.
+        Recebe uma lista de dicionários (kpis) e retorna um score (0-100) e uma "nota".
+        """
+        if not historico_kpis or len(historico_kpis) < 1:
+            return {"score": 0, "nota": "F", "analise": "Dados insuficientes."}
+
+        # --- Pega a média dos KPIs ---
+        # (usamos np.mean para tratar 'None' como 'NaN' e ignorá-lo)
+        avg_lucro_op = np.nanmean([k.get('lucroOperacional', {}).get('current') for k in historico_kpis])
+        avg_custos_pess = np.nanmean([k.get('custosPessoais', {}).get('current') for k in historico_kpis])
+        avg_margem_contrib_pct = np.nanmean([k.get('percentMargemContribuicao', {}).get('current') for k in historico_kpis])
+        
+        score = 0
+        analise_pontos = []
+
+        # --- 1. Saúde Operacional (Peso 40) ---
+        # A empresa dá lucro operacional na média?
+        if avg_lucro_op > 0:
+            score += 40
+            analise_pontos.append("✅ (40 pts) A empresa é operacionalmente lucrativa (média).")
+        else:
+            analise_pontos.append("❌ (0 pts) A empresa opera com prejuízo na média.")
+
+        # --- 2. Disciplina do Sócio (Peso 30) ---
+        # O sócio retira MENOS do que a empresa gera? (O "Nível 5")
+        # (abs() pois avg_custos_pess é negativo)
+        if avg_lucro_op > 0 and abs(avg_custos_pess) < avg_lucro_op:
+            score += 30
+            analise_pontos.append("✅ (30 pts) O sócio demonstra disciplina (retira menos do que o lucro operacional).")
+        else:
+            analise_pontos.append("❌ (0 pts) As retiradas pessoais são maiores que o lucro do negócio.")
+
+        # --- 3. Saúde da Margem (Peso 20) ---
+        # A margem de contribuição é saudável (definimos > 20% como saudável)
+        if avg_margem_contrib_pct > 20:
+            score += 20
+            analise_pontos.append(f"✅ (20 pts) A Margem de Contribuição é saudável ({avg_margem_contrib_pct:.1f}%).")
+        else:
+            analise_pontos.append(f"❌ (0 pts) A Margem de Contribuição está baixa ({avg_margem_contrib_pct:.1f}%).")
+
+        # --- 4. Tendência (Peso 10) ---
+        # O Lucro Operacional do último mês é melhor que o do primeiro?
+        try:
+            lo_primeiro_mes = historico_kpis[0].get('lucroOperacional', {}).get('current', 0)
+            lo_ultimo_mes = historico_kpis[-1].get('lucroOperacional', {}).get('current', 0)
+            
+            if lo_ultimo_mes > lo_primeiro_mes:
+                score += 10
+                analise_pontos.append("✅ (10 pts) A tendência do Lucro Operacional é de crescimento.")
+            else:
+                analise_pontos.append("❌ (0 pts) A tendência do Lucro Operacional é de queda ou estagnação.")
+        except Exception:
+            pass # Ignora se não houver dados suficientes
+
+        # --- Conversão para Nota (A-F) ---
+        nota = "F"
+        if score >= 90: nota = "A+"
+        elif score >= 80: nota = "A"
+        elif score >= 70: nota = "B"
+        elif score >= 60: nota = "C"
+        elif score >= 50: nota = "D"
+
+        return {
+            "score": int(score),
+            "nota": nota,
+            "analise": " ".join(analise_pontos)
+        }
+    # --- [FIM DO NÍVEL 10] ---
+
 if __name__ == "__main__":
     print("Este é o script de análise. Ele deve ser chamado pela API em app.py.")

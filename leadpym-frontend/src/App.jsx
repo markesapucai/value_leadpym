@@ -16,6 +16,7 @@ import HomePage from './pages/HomePage';       // A página de Upload (image_efb
 import Dashboard from './pages/Dashboard';     // A página de Análise (com gráficos)
 import ConfigPage from './pages/ConfigPage';   // A página de Configuração
 import DREPage from './pages/DREPage';
+import DossiePage from './pages/DossiePage';
 
 function App() {
     const [isAuthenticated, setIsAuthenticated] = useState(!!localStorage.getItem('authToken'));
@@ -83,17 +84,11 @@ function App() {
 
                     {/* --- Rotas Protegidas (O "Ninho") --- */}
                     <Route path="/app" element={<ProtectedLayout isAuthenticated={isAuthenticated} />}>
-                        
-                        {/* /app -> renderiza HomePage (Upload) */}
                         <Route index element={<HomePage />} /> 
-                        
-                        {/* /app/dashboard -> renderiza Dashboard (Análise) */}
                         <Route path="dashboard" element={<Dashboard />} /> 
-                        
-                        {/* /app/configuracoes -> renderiza ConfigPage */}
                         <Route path="configuracoes" element={<ConfigPage />} />
-                        
                         <Route path="dre" element={<DREPage />} />
+                        <Route path="dossie" element={<DossiePage />} />
                         
                     </Route>
 
