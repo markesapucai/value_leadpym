@@ -353,15 +353,16 @@ function DashboardComponent({ onReset }) {
         const response = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
         const data = await response.json();
         if (!response.ok) throw new Error(data.msg || 'Falha ao buscar dados.');
-        setAnalysisData(data);
+        setAnalysisData(data.analise);
         if (data.analise && data.analise.transacoesNaoCategorizadas) {
-          const initialSuggestions = {};
-          data.analise.transacoesNaoCategorizadas.forEach(transacao => {
-            if (transacao.suggestedCategory) {
-              initialSuggestions[transacao.Entidade] = transacao.suggestedCategory;
-            }
-          });
-          setPendingCategorizations(initialSuggestions);
+            const initialSuggestions = {};
+            data.analise.transacoesNaoCategorizadas.forEach(transacao => {
+                // Usamos Entidade porque o backend agora envia a descrição limpa
+                if (transacao.suggestedCategory) {
+                    initialSuggestions[transacao.Entidade] = transacao.suggestedCategory;
+                }
+            });
+            setPendingCategorizations(initialSuggestions);
         }
       } catch (err) {
         setError(err.message);

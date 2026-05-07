@@ -6,13 +6,20 @@ from flask_cors import CORS
 from dotenv import load_dotenv
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func 
+
+# Adicione estas linhas no topo do app.py
+from normalizer import Normalizer
+from rules_engine import RulesEngine
+from analyzer import Analyzer
+from reviewer import Reviewer
+
 import math
 
 # --- [ATUALIZADO V5.0] Importa o novo modelo de Orçamento ---
 from models import User, CategorizationRule, Transaction, CategoryType, Meta, Orcamento
 # --- [ATUALIZADO V5.0] Remove a importação da IA obsoleta ---
 from ai_handler import gerar_sumario_ia, sugerir_categoria_ia, get_entity_from_ai 
-from parsers import parse_universal_extrato, extrair_entidade_hibrida, _detectar_mapeamento_automatico
+from parsers import parse_universal_extrato, BankParser
 from o_script_universal import analisar_fluxo_de_caixa_comparativo
 from datetime import datetime, date, timedelta
 
@@ -88,10 +95,13 @@ def create_app():
     @app.route('/upload', methods=['POST'])
     @jwt_required()
     def upload_extrato():
-        # (Sem alterações)
         current_user_id = get_jwt_identity()
         if not current_user_id:
             return jsonify({"erro": "Usuário não identificado"}), 401
+
+        lista_de_dataframes = []
+        avisos_consolidados = []
+        caminhos_temporarios = []
 
         try:
             arquivos = request.files.getlist('extratos[]')
@@ -99,126 +109,81 @@ def create_app():
                 return jsonify({"erro": "Nenhum arquivo enviado"}), 400
                 
             os.makedirs("temp", exist_ok=True)
-            lista_de_dataframes, avisos_consolidados, caminhos_temporarios = [], [], []
             
+            # Instanciando os Motores (Backend Modular)
+            parser_tool = BankParser()
+            normalizer = Normalizer(similarity_threshold=85)
+            # Apontando para o seu arquivo de regras existente
+            engine = RulesEngine(rules_path='regras_de_categorizacao.json') 
+            
+            # --- 1. PARSE ---
             for i, arquivo in enumerate(arquivos):
-                caminho_temporario = os.path.join("temp", f"{current_user_id}_{i}_{arquivo.filename}")
-                arquivo.save(caminho_temporario)
-                caminhos_temporarios.append(caminho_temporario)
+                caminho_temp = os.path.join("temp", f"{current_user_id}_{i}_{arquivo.filename}")
+                arquivo.save(caminho_temp)
+                caminhos_temporarios.append(caminho_temp)
                 
-                MODO_DEV = os.getenv('MODO_DEV', 'False').lower() == 'true'
-                mapeamento_colunas = None
-                avisos_mapa = []
-
-                if MODO_DEV:
-                    print("--- [UPLOAD] Rodando em MODO_DEV com mapa fixo. ---")
-                    mapeamento_colunas = { 
-                        "data": "Data", 
-                        "descricao": "Lançamento", 
-                        "valor": "Valor", 
-                        "categoria": "Categoria", 
-                        "tipo_valor": "unico" 
-                    }
-                else:
-                    print(f"--- [UPLOAD] Rodando em MODO_PROD. Usando detetive de colunas... ---")
-                    mapeamento_colunas, avisos_mapa = _detectar_mapeamento_automatico(caminho_temporario)
-                    
-                    if avisos_mapa:
-                        avisos_consolidados.extend(avisos_mapa) 
-
-                if not mapeamento_colunas:
-                    avisos_consolidados.append(f"Falha ao processar '{arquivo.filename}': Não foi possível detectar as colunas essenciais.")
-                    continue 
+                df_bruto, logs = parser_tool.parse(caminho_temp)
+                avisos_consolidados.extend(logs)
                 
-                df_limpo, avisos_parse = parse_universal_extrato(caminho_temporario, mapeamento_colunas)
-                avisos_consolidados.extend(avisos_parse)
-                
-                if df_limpo is not None and not df_limpo.empty: 
-                    lista_de_dataframes.append(df_limpo)
+                if df_bruto is not None and not df_bruto.empty: 
+                    lista_de_dataframes.append(df_bruto)
             
             if not lista_de_dataframes: 
-                return jsonify({"erro": "Nenhum dos arquivos pôde ser processado.", "avisos": avisos_consolidados}), 400
+                return jsonify({"erro": "Nenhum arquivo válido.", "avisos": avisos_consolidados}), 400
                 
-            df_consolidado = pd.concat(lista_de_dataframes, ignore_index=True).sort_values(by='Data').reset_index(drop=True)
+            df_final = pd.concat(lista_de_dataframes, ignore_index=True)
 
-            regras_do_usuario = CategorizationRule.query.filter_by(user_id=current_user_id).all()
-            regras_map = {regra.entity_name: regra.category for regra in regras_do_usuario}
-            df_consolidado['Entidade'] = df_consolidado.apply(extrair_entidade_hibrida, axis=1)
+            # --- 2. NORMALIZAR & CATEGORIZAR ---
+            df_final = normalizer.process_dataframe(df_final)
+            df_final = engine.apply_rules(df_final)
+
+            # --- 3. PERSISTÊNCIA & DEDUPLICAÇÃO ---
+            # Consultamos o banco para respeitar o UniqueConstraint do seu Model
+            existing_transactions = db.session.query(
+                Transaction.date, Transaction.description, Transaction.value
+            ).filter_by(user_id=current_user_id).all()
             
-            def aplicar_regras_se_necessario(row):
-                if 'Categoria' in row and pd.notna(row['Categoria']):
-                    return row['Categoria']
-                return regras_map.get(row['Entidade']) 
+            # Set de tuplas para busca rápida (O(1))
+            existing_set = set((t.date, t.description, t.value) for t in existing_transactions)
 
-            df_consolidado['Categoria'] = df_consolidado.apply(aplicar_regras_se_necessario, axis=1)
-
-            print(f"--- [SYNC RULES] Iniciando sincronização da tabela de regras...")
-            entidades_genericas_para_ignorar = ['Desconhecido', 'Descrição Ausente', 'Pix Recebido', 'Pix Enviado']
-            df_pares_validos = df_consolidado.dropna(subset=['Categoria'])
-            df_pares_validos = df_pares_validos[~df_pares_validos['Entidade'].isin(entidades_genericas_para_ignorar)]
-            pares_unicos_df = df_pares_validos[['Entidade', 'Categoria']].drop_duplicates()
-            regras_existentes_db = CategorizationRule.query.filter_by(user_id=current_user_id).all()
-            mapa_regras_db = {regra.entity_name: regra for regra in regras_existentes_db}
-            regras_para_adicionar_na_sessao = []
-            regras_atualizadas_count = 0
-            for _, row in pares_unicos_df.iterrows():
-                entidade = row['Entidade']
-                categoria = row['Categoria']
-                if entidade in mapa_regras_db:
-                    regra_existente = mapa_regras_db[entidade] 
-                    if regra_existente.category != categoria:
-                        regra_existente.category = categoria
-                        regras_atualizadas_count += 1
-                else:
-                    nova_regra = CategorizationRule(
-                        user_id=current_user_id,
-                        entity_name=entidade,
-                        category=categoria
-                    )
-                    regras_para_adicionar_na_sessao.append(nova_regra)
-                    mapa_regras_db[entidade] = nova_regra
-            if regras_para_adicionar_na_sessao:
-                db.session.add_all(regras_para_adicionar_na_sessao)
-            if regras_atualizadas_count > 0:
-                print(f"--- [SYNC RULES] {regras_atualizadas_count} regras existentes atualizadas na sessão.")
-
-            existing_transactions = db.session.query(Transaction.date, Transaction.description, Transaction.value).filter_by(user_id=current_user_id).all()
-            existing_transactions_set = set(existing_transactions)
-            new_transactions_to_add = []
-            for index, row in df_consolidado.iterrows():
-                transaction_tuple = (row['Data'].date(), row['Descrição'], row['Valor'])
-                if transaction_tuple not in existing_transactions_set:
+            novos_objetos = []
+            for _, row in df_final.iterrows():
+                # Dados básicos para checar duplicata
+                dt_obj = row['date'].date()
+                desc_orig = row['description']
+                valor = row['amount']
+                
+                if (dt_obj, desc_orig, valor) not in existing_set:
+                    # Criando a instância do seu Model Transaction
                     nova_transacao = Transaction(
-                        date=row['Data'].date(),
-                        description=row['Descrição'],
-                        value=row['Valor'],
-                        entity=row['Entidade'],
-                        category=row.get('Categoria'), 
-                        user_id=current_user_id
+                        date=dt_obj,
+                        description=desc_orig,
+                        value=valor,
+                        entity=row['description_normalized'].title(), # 'uber trip' -> 'Uber Trip'
+                        category=row['category'],
+                        user_id=current_user_id,
+                        is_split=False # Valor padrão do seu Model
                     )
-                    new_transactions_to_add.append(nova_transacao)
-                    existing_transactions_set.add(transaction_tuple)
+                    novos_objetos.append(nova_transacao)
+                    existing_set.add((dt_obj, desc_orig, valor))
 
-            if new_transactions_to_add:
-                db.session.add_all(new_transactions_to_add)
-                db.session.commit() 
-
-            novas_transacoes_salvas = len(new_transactions_to_add)
-            print(f"--- [UPLOAD V3.1 OTIMIZADO] {novas_transacoes_salvas} novas transações salvas para o usuário {current_user_id} ---")
+            if novos_objetos:
+                db.session.add_all(novos_objetos)
+                db.session.commit()
 
             return jsonify({
-                "msg": f"Upload bem-sucedido! {novas_transacoes_salvas} novas transações foram adicionadas ao seu histórico.",
+                "msg": f"Processamento concluído! {len(novos_objetos)} novas transações salvas.",
                 "avisos": avisos_consolidados
             }), 200
 
         except Exception as e:
             db.session.rollback()
-            print(f"--- ERRO CRÍTICO NA ROTA UPLOAD: {traceback.format_exc()} ---")
-            return jsonify({"erro": "Erro crítico no servidor durante o processamento do upload."}), 500
+            print(f"--- ERRO CRÍTICO NO UPLOAD: {traceback.format_exc()} ---")
+            return jsonify({"erro": "Erro interno ao processar o extrato."}), 500
         finally:
+            # Limpeza de arquivos temporários
             for caminho in caminhos_temporarios:
-                if os.path.exists(caminho):
-                    os.remove(caminho)
+                if os.path.exists(caminho): os.remove(caminho)
 
     @app.route('/api/dashboard-data', methods=['GET'])
     @jwt_required()
@@ -227,7 +192,7 @@ def create_app():
         period = request.args.get('period', 'this_month')
         category_filter = request.args.get('category', None)
 
-        # (Lógica de datas permanece a mesma)
+        # 1. Definição das Datas (Lógica original preservada)
         today = date.today()
         end_date = today
         if period == 'this_month':
@@ -240,57 +205,90 @@ def create_app():
             start_date = today - timedelta(days=89)
         else:
             start_date = today - timedelta(days=29)
+
         period_duration = end_date - start_date
         previous_end_date = start_date - timedelta(days=1)
         previous_start_date = previous_end_date - period_duration
-        
-        print(f"--- [DASHBOARD V5.5] Buscando dados para Usuário {current_user_id} ---")
-        print(f"--- [DASHBOARD V5.5] Período: {start_date} a {end_date} | Filtro: {category_filter} ---")
 
-        # --- [MUDANÇA V5.5] Adiciona o filtro is_split == False ---
+        # 2. Busca de Dados no Banco
+        # Buscamos os objetos do banco primeiro para manter compatibilidade com sua lógica
         query_atual = Transaction.query.filter(
             Transaction.user_id == current_user_id,
             Transaction.date.between(start_date, end_date),
-            Transaction.is_split == False  # <-- IGNORA "PAIS" DIVIDIDOS
+            Transaction.is_split == False
         )
         if category_filter and category_filter != 'all':
             query_atual = query_atual.filter(Transaction.category == category_filter)
-        transacoes_atuais_db = query_atual.all()
         
-        # --- [MUDANÇA V5.5] Adiciona o filtro is_split == False ---
+        transacoes_atuais_db = query_atual.all() # Variável definida aqui para evitar o NameError
+
         transacoes_anteriores_db = Transaction.query.filter(
             Transaction.user_id == current_user_id, 
             Transaction.date.between(previous_start_date, previous_end_date),
-            Transaction.is_split == False # <-- IGNORA "PAIS" DIVIDIDOS
+            Transaction.is_split == False
         ).all()
-        # --- [FIM DA MUDANÇA] ---
 
-        df_atual = pd.DataFrame([t.__dict__ for t in transacoes_atuais_db]).drop(columns=['_sa_instance_state'], errors='ignore')
-        df_anterior = pd.DataFrame([t.__dict__ for t in transacoes_anteriores_db]).drop(columns=['_sa_instance_state'], errors='ignore')
+        # ... (após as queries transacoes_atuais_db e transacoes_anteriores_db)
+
+        def preparar_dataframe(lista_objetos):
+            """Função auxiliar interna para garantir a estrutura do DF"""
+            if not lista_objetos:
+                return pd.DataFrame(columns=['date', 'description', 'amount', 'description_normalized', 'category', 'type'])
+            
+            df = pd.DataFrame([t.__dict__ for t in lista_objetos]).drop(columns=['_sa_instance_state'], errors='ignore')
+            
+            # Mapeamento explícito e seguro
+            mapeamento = {
+                'date': 'date',
+                'description': 'description',
+                'value': 'amount', # O Analyzer usa 'amount'
+                'entity': 'description_normalized',
+                'category': 'category'
+            }
+            # Filtra apenas as colunas que realmente existem para renomear
+            existentes = {k: v for k, v in mapeamento.items() if k in df.columns}
+            df.rename(columns=existentes, inplace=True)
+            
+            # Criação do Type (Double Check)
+            if 'amount' in df.columns:
+                df['type'] = df['amount'].apply(lambda x: 'expense' if x < 0 else 'income')
+                
+            return df
+
+        # Processa os dois períodos
+        df_atual = preparar_dataframe(transacoes_atuais_db)
+        df_anterior = preparar_dataframe(transacoes_anteriores_db)
+
+        # Agora o Analyzer recebe um DF garantido
+        analyzer = Analyzer()
+        impacto_atual = analyzer.calculate_impact(df_atual)
+
+        # ... (segue para o retorno do jsonify)
         
-        available_categories_from_db = []
-        if not df_atual.empty and 'category' in df_atual.columns:
-            available_categories_from_db = list(df_atual['category'].dropna().unique())
 
+        # 6. Categorias Disponíveis para o Filtro do Frontend
+        available_categories_from_db = []
+        if not df_atual.empty:
+            available_categories_from_db = list(df_atual['category'].dropna().unique())
+        
         available_categories_set = set(DEFAULT_CATEGORIES)
         available_categories_set.update(available_categories_from_db)
-        
         available_categories = sorted(list(available_categories_set))
 
-        for df in [df_atual, df_anterior]:
-            if not df.empty:
-                df.rename(columns={'date': 'Data', 'description': 'Descrição', 'value': 'Valor', 'entity': 'Entidade', 'category': 'Categoria'}, inplace=True)
-
+        # 7. Sua Análise Comparativa Original
+        # Nota: Passamos os DFs renomeados conforme sua função espera
         resultado_analise = analisar_fluxo_de_caixa_comparativo(
-            df_atual, 
-            df_anterior, 
+            df_atual.rename(columns={'amount': 'Valor', 'description_normalized': 'Entidade', 'category': 'Categoria', 'date': 'Data', 'description': 'Descrição'}), 
+            df_anterior.rename(columns={'amount': 'Valor', 'description_normalized': 'Entidade', 'category': 'Categoria', 'date': 'Data', 'description': 'Descrição'}), 
             user_id=current_user_id, 
             app=app,
             period_name=period
         )
+        print("--- [DEBUG] Dados prontos! Enviando para o front... ---")
         
         return jsonify({
             "analise": resultado_analise,
+            "impacto": impacto_atual, # Dados novos do ranking percentual
             "availableCategories": available_categories 
         })
 

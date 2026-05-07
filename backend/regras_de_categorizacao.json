@@ -1,12 +1,50 @@
-{
-    "Google ads": "Marketing",
-    "Venda de açaí 1l": "Vendas",
-    "Água": "Operacional",
-    "Hubspot": "Assinaturas",
-    "Venda de sorvete copo": "Vendas",
-    "Frutas & cia ltda.": "Fornecedores",
-    "Compra de teste": "Outras Despesas",
-    "Energia elétrica": "Operacional",
-    "Gás": "Operacional",
-    "Viagem": "Operacional"
-}
+[
+    {
+        "id": 1,
+        "pattern": "agua",
+        "category": "Despesa Fixa",
+        "type_override": "expense",
+        "is_approved": true,
+        "created_at": "2024-01-01T00:00:00"
+    },
+    {
+        "id": 2,
+        "pattern": "energia",
+        "category": "Despesa Fixa",
+        "type_override": "expense",
+        "is_approved": true,
+        "created_at": "2024-01-01T00:00:00"
+    },
+    {
+        "id": 3,
+        "pattern": "ifood",
+        "category": "Alimentação",
+        "type_override": "expense",
+        "is_approved": true,
+        "created_at": "2024-01-01T00:00:00"
+    },
+    {
+        "id": 4,
+        "pattern": "uber",
+        "category": "Transporte",
+        "type_override": "expense",
+        "is_approved": true,
+        "created_at": "2024-01-01T00:00:00"
+    },
+    {
+        "id": 5,
+        "pattern": "netflix",
+        "category": "Assinatura",
+        "type_override": "expense",
+        "is_approved": true,
+        "created_at": "2024-01-01T00:00:00"
+    },
+    {
+        "id": 6,
+        "pattern": "spotify",
+        "category": "Assinatura",
+        "type_override": "expense",
+        "is_approved": true,
+        "created_at": "2024-01-01T00:00:00"
+    }
+]
