@@ -96,7 +96,7 @@ function DREPage() {
             setIsLoading(true);
             setError(null);
             const token = localStorage.getItem('authToken');
-            let url = `http://127.0.0.1:5000/api-dashboard-data?period=${selectedPeriod}`;
+            let url = `http://127.0.0.1:5000/api/dashboard-data?period=${selectedPeriod}`;
 
             try {
                 const response = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
