@@ -18,6 +18,8 @@ import ConfigPage from './pages/ConfigPage';   // A página de Configuração
 import DREPage from './pages/DREPage';
 import DossiePage from './pages/DossiePage';
 
+import DebugDashboard from './components/DebugDashboard'; // Ajuste o caminho conforme sua pasta
+
 function App() {
     const [isAuthenticated, setIsAuthenticated] = useState(!!localStorage.getItem('authToken'));
     const navigate = useNavigate();
@@ -85,7 +87,7 @@ function App() {
                     {/* --- Rotas Protegidas (O "Ninho") --- */}
                     <Route path="/app" element={<ProtectedLayout isAuthenticated={isAuthenticated} />}>
                         <Route index element={<HomePage />} /> 
-                        <Route path="dashboard" element={<Dashboard />} /> 
+                        <Route path="dashboard" element={<DebugDashboard />} /> 
                         <Route path="configuracoes" element={<ConfigPage />} />
                         <Route path="dre" element={<DREPage />} />
                         <Route path="dossie" element={<DossiePage />} />

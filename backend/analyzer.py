@@ -6,24 +6,40 @@ class Analyzer:
 
     def calculate_impact(self, df):
         if df is None or df.empty:
-            return {"expense_ranking": [], "income_ranking": [], "total_expense": 0, "total_income": 0}
+            return {
+                "expense_ranking": [],
+                "income_ranking": [],
+                "total_expense": 0,
+                "total_income": 0
+            }
 
-        # GARANTIA DE COLUNAS: Se 'type' não existir, cria baseado no 'amount'
-        if 'type' not in df.columns:
-            # Tenta usar 'amount' ou 'value' (dependendo do que vier do DB)
-            col_valor = 'amount' if 'amount' in df.columns else 'value'
-        if col_valor in df.columns:
-            df['type'] = df[col_valor].apply(lambda x: 'expense' if x < 0 else 'income')
+        # Descobre qual coluna de valor existe
+        if 'amount' in df.columns:
+            col_valor = 'amount'
+        elif 'value' in df.columns:
+            col_valor = 'value'
         else:
-            # Se nem o valor existir, não há o que analisar
-            return {"expense_ranking": [], "income_ranking": [], "total_expense": 0, "total_income": 0}
+            # Se não existir nenhuma coluna de valor
+            return {
+                "expense_ranking": [],
+                "income_ranking": [],
+                "total_expense": 0,
+                "total_income": 0
+            }
+
+        # Cria a coluna 'type' caso não exista
+        if 'type' not in df.columns:
+            df['type'] = df[col_valor].apply(
+                lambda x: 'expense' if x < 0 else 'income'
+            )
+
         # 1. Separar os dados por tipo
         expenses_df = df[df['type'] == 'expense'].copy()
         income_df = df[df['type'] == 'income'].copy()
 
-        # 2. Calcular totais absolutos (usando valor absoluto para despesas)
-        total_expenses = abs(expenses_df['amount'].sum())
-        total_income = abs(income_df['amount'].sum())
+        # 2. Calcular totais
+        total_expenses = abs(expenses_df[col_valor].sum())
+        total_income = abs(income_df[col_valor].sum())
 
         results = {
             "expense_ranking": [],

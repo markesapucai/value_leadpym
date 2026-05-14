@@ -353,7 +353,7 @@ function DashboardComponent({ onReset }) {
         const response = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
         const data = await response.json();
         if (!response.ok) throw new Error(data.msg || 'Falha ao buscar dados.');
-        setAnalysisData(data.analise);
+        setAnalysisData(data);
         if (data.analise && data.analise.transacoesNaoCategorizadas) {
             const initialSuggestions = {};
             data.analise.transacoesNaoCategorizadas.forEach(transacao => {
@@ -498,7 +498,7 @@ function DashboardComponent({ onReset }) {
     );
   }
 
-  const { analise, avisos, availableCategories } = analysisData;
+  const { analise, impacto, availableCategories } = analysisData;
   const hasUncategorized = analise.transacoesNaoCategorizadas && analise.transacoesNaoCategorizadas.length > 0;
   const isConfigurado = (analise.kpis.custosFixos.current !== 0 || analise.kpis.custosPessoais.current !== 0);
   const needsConfiguration = analise.kpis.custosFixos.current === 0 &&
@@ -599,7 +599,7 @@ function DashboardComponent({ onReset }) {
         <img src="/logo.png" alt="Leadpym Logo" style={{ height: '100px' }} />
         <h2 style={{ margin: '0', color: 'var(--cor-texto-claro)', fontWeight: '300', fontSize: '1.2rem' }}>Inteligência Financeira para o seu Negócio</h2>
       </div>
-
+      {/*
       {avisos && avisos.length > 0 && (
         <div style={{
           textAlign: 'left',
@@ -616,7 +616,7 @@ function DashboardComponent({ onReset }) {
           </ul>
         </div>
       )}
-
+      */}
       <>
         {needsConfiguration && <OnboardingBanner />}
 
@@ -633,19 +633,19 @@ function DashboardComponent({ onReset }) {
         <div style={{ display: 'flex', justifyContent: 'space-around', margin: '1rem 0', gap: '1rem' }}>
           <KpiCard
             title="Receita Total"
-            kpiData={analise.kpis.receitaTotal}
+            kpiData={analise.kpis.receitaTotal.current}
             type="receita"
             description="Total de receita gerada pelo negócio."
           />
           <KpiCard
             title="Despesa Operacional"
-            kpiData={analise.kpis.despesaOperacional}
+            kpiData={analise.kpis.despesaOperacional.current}
             type="despesaOperacional"
             description="Total de Custos Fixos + Custos Variáveis. (Não inclui suas despesas pessoais)"
           />
           <KpiCard
             title="Lucro Operacional"
-            kpiData={analise.kpis.lucroOperacional}
+            kpiData={analise.kpis.lucroOperacional.current}
             type="lucroOperacional"
             description="O lucro real do seu NEGÓCIO (Receita - Despesa Operacional). É aqui que você vê se a empresa é saudável."
           />
@@ -655,19 +655,19 @@ function DashboardComponent({ onReset }) {
         <div style={{ display: 'flex', justifyContent: 'space-around', margin: '1rem 0', gap: '1rem' }}>
           <KpiCard
             title="Retiradas Pessoais"
-            kpiData={analise.kpis.custosPessoais}
+            kpiData={analise.kpis.custosPessoais.current}
             type="custosPessoais"
             description="Total que você (sócio) retirou da empresa para gastos pessoais."
           />
           <KpiCard
             title="Lucro Líquido (Final)"
-            kpiData={analise.kpis.lucroLiquido}
+            kpiData={analise.kpis.lucroLiquido.current}
             type="lucro"
             description="O resultado final em conta (Lucro Operacional - Retiradas Pessoais)."
           />
           <KpiCard
             title="Ponto de Equilíbrio"
-            kpiData={analise.kpis.pontoDeEquilibrio}
+            kpiData={analise.kpis.pontoDeEquilibrio.current}
             type="breakeven"
             unit="currency"
             description="O faturamento mínimo que seu NEGÓCIO precisa para pagar os custos operacionais (Fixos e Variáveis)."
@@ -677,21 +677,21 @@ function DashboardComponent({ onReset }) {
         <div style={{ display: 'flex', justifyContent: 'space-around', margin: '1rem 0', gap: '1rem' }}>
           <KpiCard
             title="% Margem Contrib."
-            kpiData={analise.kpis.percentMargemContribuicao}
+            kpiData={analise.kpis.percentMargemContribuicao.current}
             type="margem"
             unit="percent"
             description="O percentual de cada venda que sobra após subtrair os custos variáveis. É o 'fôlego' da sua empresa."
           />
           <KpiCard
             title="Ticket Médio"
-            kpiData={analise.kpis.ticketMedio}
+            kpiData={analise.kpis.ticketMedio.current}
             type="ticket"
             unit="currency"
             description="O valor médio que cada cliente gasta por transação de venda."
           />
           <KpiCard
             title="% Margem Líquida"
-            kpiData={analise.kpis.percentMargemLiquida}
+            kpiData={analise.kpis.percentMargemLiquida.current}
             type="percentMargemLiquida"
             unit="percent"
             description="O seu lucro líquido final como uma porcentagem da receita. (Lucro Líquido / Receita Total)"

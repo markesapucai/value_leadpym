@@ -192,7 +192,7 @@ def create_app():
         period = request.args.get('period', 'this_month')
         category_filter = request.args.get('category', None)
 
-        # 1. Definição das Datas (Lógica original preservada)
+        # 1. Definição das Datas
         today = date.today()
         end_date = today
         if period == 'this_month':
@@ -206,12 +206,7 @@ def create_app():
         else:
             start_date = today - timedelta(days=29)
 
-        period_duration = end_date - start_date
-        previous_end_date = start_date - timedelta(days=1)
-        previous_start_date = previous_end_date - period_duration
-
-        # 2. Busca de Dados no Banco
-        # Buscamos os objetos do banco primeiro para manter compatibilidade com sua lógica
+        # 2. Busca de Dados Período ATUAL
         query_atual = Transaction.query.filter(
             Transaction.user_id == current_user_id,
             Transaction.date.between(start_date, end_date),
@@ -220,7 +215,19 @@ def create_app():
         if category_filter and category_filter != 'all':
             query_atual = query_atual.filter(Transaction.category == category_filter)
         
-        transacoes_atuais_db = query_atual.all() # Variável definida aqui para evitar o NameError
+        transacoes_atuais_db = query_atual.all()
+
+        # --- VÁLVULA DE ESCAPE PARA TESTES ---
+        # Se o mês atual estiver vazio, busca TUDO que o usuário tem no banco
+        if not transacoes_atuais_db:
+            print(f"[DEBUG] Período {period} vazio. Buscando todas as transações para o user {current_user_id}")
+            transacoes_atuais_db = Transaction.query.filter_by(user_id=current_user_id, is_split=False).all()
+        # -------------------------------------
+
+        # 3. Busca de Dados Período ANTERIOR (para comparação/change)
+        period_duration = end_date - start_date
+        previous_end_date = start_date - timedelta(days=1)
+        previous_start_date = previous_end_date - period_duration
 
         transacoes_anteriores_db = Transaction.query.filter(
             Transaction.user_id == current_user_id, 
@@ -228,7 +235,39 @@ def create_app():
             Transaction.is_split == False
         ).all()
 
-        # ... (após as queries transacoes_atuais_db e transacoes_anteriores_db)
+        # 4. Conversão para DataFrame (O Script Universal precisa de Pandas)
+        # Importante: O to_dict() deve garantir que as chaves batam com o que o script espera
+        def model_to_dict(obj):
+    # Transforma o objeto do banco em dicionário ignorando atributos internos do SQLAlchemy
+            return {c.name: getattr(obj, c.name) for c in obj.__table__.columns}
+
+        if transacoes_atuais_db:
+            df_atual = pd.DataFrame([model_to_dict(t) for t in transacoes_atuais_db])
+        else:
+            df_atual = pd.DataFrame()
+
+        if transacoes_anteriores_db:
+            df_anterior = pd.DataFrame([model_to_dict(t) for t in transacoes_anteriores_db])
+        else:
+            df_anterior = pd.DataFrame()
+
+        # 5. CHAMADA DO MOTOR DE ANÁLISE (Script Universal)
+        try:
+            from o_script_universal import analisar_fluxo_de_caixa_comparativo
+            
+            resultado = analisar_fluxo_de_caixa_comparativo(
+                df_atual=df_atual,
+                df_anterior=df_anterior,
+                user_id=current_user_id,
+                app=app # Passamos o app para o script acessar as Configurações de Categoria
+            )
+
+            # 6. RETORNO PARA O FRONTEND
+            return jsonify(resultado), 200
+
+        except Exception as e:
+            print(f"[ERRO CRÍTICO NO BACKEND]: {str(e)}")
+            return jsonify({"msg": "Erro ao processar análise", "error": str(e)}), 500
 
         def preparar_dataframe(lista_objetos):
             """Função auxiliar interna para garantir a estrutura do DF"""

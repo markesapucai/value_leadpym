@@ -14,120 +14,203 @@ except ImportError:
     get_entity_from_ai = None
     gerar_sumario_ia = None
 
-def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=None):
-    
-    mapa_tipos = {}
-    if user_id and app:
-        with app.app_context():
-            try:
-                tipos_db = CategoryType.query.filter_by(user_id=user_id).all()
-                mapa_tipos = {tipo.category_name: tipo.type for tipo in tipos_db}
-                print(f"--- [ANALISE] Mapa de Tipos carregado: {mapa_tipos} ---")
-            except Exception as e:
-                print(f"--- [ANALISE] Erro ao carregar mapa de tipos: {e} ---")
+def gerar_retorno_vazio():
+    """Retorna a estrutura padrão zerada para evitar quebras no front"""
+    kpi_template = {"current": 0, "target": None, "budget": None, "change": 0}
+    return {
+        "kpis": {
+            "receitaTotal": kpi_template,
+            "custosVariaveis": kpi_template,
+            "margemContribuicao": kpi_template,
+            "custosFixos": kpi_template,
+            "lucroOperacional": kpi_template,
+            "custosPessoais": kpi_template,
+            "retiradasSocios": kpi_template,
+            "lucroLiquido": kpi_template,
+            "pontoEquilibrio": kpi_template,
+            "ticketMedio": kpi_template
+        },
+        "breakdownCategorias": {},
+        "fluxoCaixaDiario": [],
+        "rankingDespesas": [],
+        "rawTransactions": [],
+        "transacoesNaoCategorizadas": []
+    }
 
-    if transacoes_df.empty:
-        kpis_zerados = {
-            "receitaTotal": 0, "despesaTotal": 0, "lucroLiquido": 0,
-            "custosFixos": 0, "custosVariaveis": 0, "margemContribuicao": 0,
-            "percentMargemContribuicao": 0, "pontoDeEquilibrio": 0,
-            "ticketMedio": 0, "numVendas": 0, "despesaOperacional": 0,
-            "lucroOperacional": 0, "custosPessoais": 0, "percentMargemLiquida": 0
-        }
-        return { 
-            "kpis": kpis_zerados, "rankingDespesas": [], "topFornecedores": [], 
-            "topClientes": [], "alertasVariacao": [], "fluxoCaixaDiario": [], 
-            "transacoesNaoCategorizadas": [], "rankingCustosFixos": [],
-            "breakdownCategorias": {},
-            # --- [NOVO V5.5] Adiciona o orçamento zerado ---
-            "orcamento": {} 
-        }
+def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=None):
+    if transacoes_df is None or transacoes_df.empty:
+        return gerar_retorno_vazio()
+
+    # ====================================================================
+    # PASSO 0: PADRONIZAÇÃO E LIMPEZA (BLINDAGEM TOTAL)
+    # ====================================================================
+    mapeamento_colunas = {
+        'value': 'Valor', 'valor': 'Valor',
+        'description': 'Descrição', 'descrição': 'Descrição',
+        'category': 'Categoria', 'categoria': 'Categoria',
+        'date': 'Data', 'data': 'Data',
+        'entity': 'Entidade', 'entidade': 'Entidade'
+    }
+    
+    transacoes_df = transacoes_df.rename(columns={k: v for k, v in mapeamento_colunas.items() if k in transacoes_df.columns})
+    
+    # Garante que a coluna 'Valor' existe e é numérica
+    if 'Valor' not in transacoes_df.columns:
+        for col in transacoes_df.columns:
+            if col.lower() == 'valor':
+                transacoes_df = transacoes_df.rename(columns={col: 'Valor'})
+                break
+
+    # FORÇAR CONVERSÃO DE TIPOS (Aqui resolve o erro do .dt)
+    transacoes_df['Valor'] = pd.to_numeric(transacoes_df['Valor'], errors='coerce').fillna(0).round(2)
+    
+    # O errors='coerce' transforma datas ruins em "NaT" (Not a Time), evitando o erro crítico
+    transacoes_df['Data'] = pd.to_datetime(transacoes_df['Data'], errors='coerce')
+    
+    # Remove linhas onde a data ficou vazia (NaT) para não quebrar os cálculos
+    transacoes_df = transacoes_df.dropna(subset=['Data'])
+
+    # [NOVO] Identifica o mês de referência (Ex: Março/2026)
+    meses_ptbr = {
+        1: 'Janeiro', 2: 'Fevereiro', 3: 'Março', 4: 'Abril', 5: 'Maio', 6: 'Junho',
+        7: 'Julho', 8: 'Agosto', 9: 'Setembro', 10: 'Outubro', 11: 'Novembro', 12: 'Dezembro'
+    }
+    
+    mes_referencia = "Período Indefinido"
+    if not transacoes_df.empty:
+        ultima_data = transacoes_df['Data'].iloc[-1]
+        mes_referencia = f"{meses_ptbr[ultima_data.month]}/{ultima_data.year}"
     
     # ====================================================================
-    # PASSO 1: PREPARAÇÃO
+    # PASSO 1: MAPEAMENTO DE REGRAS E TIPOS (ORGÂNICO)
     # ====================================================================
-    regras = {}
+    mapa_tipos = {}
+    regras_usuario = {}
+
     if user_id and app:
         with app.app_context():
-            regras_do_usuario = CategorizationRule.query.filter_by(user_id=user_id).all()
-            regras = {regra.entity_name: regra.category for regra in regras_do_usuario}
+            # 1. Carrega como cada CATEGORIA se comporta (Fixo, Variável, etc)
+            tipos_db = CategoryType.query.filter_by(user_id=user_id).all()
+            mapa_tipos = {tipo.category_name: tipo.type for tipo in tipos_db}
             
-    transacoes_df['Data'] = pd.to_datetime(transacoes_df['Data'])
-    transacoes_df['Valor'] = pd.to_numeric(transacoes_df['Valor'])
-    
-    def aplicar_regra(row):
-        if pd.notna(row.get('Categoria')) and row.get('Categoria') != '': return row['Categoria']
-        if row['Entidade'] in regras: return regras[row['Entidade']]
-        return None
+            # 2. Carrega as REGRAS que o usuário criou (Entidade -> Categoria)
+            regras_db = CategorizationRule.query.filter_by(user_id=user_id).all()
+            regras_usuario = {regra.entity_name: regra.category for regra in regras_db}
+
+    # [NOVO] Dicionário de palavras-chave para categorias automáticas
+    DICIONARIO_REGRAS = {
+        'RECEBIDO': ('Receita', 'Receita'),
+        'VENDA': ('Receita', 'Receita'),
+        'CASHBACK': ('Receita', 'Receita'),
+        'PIX ENVIADO': ('Outras Despesas', 'Custo Variável'),
+        'ALUGUEL': ('Infraestrutura', 'Custo Fixo'),
+        'SALARIO': ('Equipe', 'Custo Fixo'),
+        'FORNECEDOR': ('Fornecedores', 'Custo Variável'),
+        'IMPOSTO': ('Impostos', 'Custo Variável'),
+        'MERCADO': ('Suprimentos', 'Custo Variável'),
+        'SOFTWARE': ('Ferramentas', 'Custo Fixo')
+    }
+
+    def definir_categoria_organica(row):
+        # 1. Se já tem categoria vinda do banco, mantém
+        cat_atual = str(row.get('Categoria', '')).strip()
+        if cat_atual != '' and cat_atual != 'None' and cat_atual != 'Sem Categoria':
+            return cat_atual
         
-    transacoes_df['Categoria'] = transacoes_df.apply(aplicar_regra, axis=1)
+        # 2. Tenta aplicar regra baseada na Descrição
+        desc = str(row.get('Descrição', '')).upper()
+        for termo, (cat_sugerida, tipo_sugerido) in DICIONARIO_REGRAS.items():
+            if termo in desc:
+                return cat_sugerida
+        
+        return 'Sem Categoria'
+
+    transacoes_df['Categoria'] = transacoes_df.apply(definir_categoria_organica, axis=1)
     
-    transacoes_df['TipoCusto'] = transacoes_df['Categoria'].map(mapa_tipos)
-    transacoes_df['TipoCusto'] = transacoes_df['TipoCusto'].fillna('NaoClassificado')
+    # Atualiza o Tipo de Custo baseado na nova categoria
+    def definir_tipo_custo(row):
+        cat = row['Categoria']
+        # Primeiro olha no mapa do banco
+        if cat in mapa_tipos: return mapa_tipos[cat]
+        # Se não, olha no nosso dicionário de fallback
+        for termo, (cat_sug, tipo_sug) in DICIONARIO_REGRAS.items():
+            if cat == cat_sug: return tipo_sug
+        return 'NaoClassificado'
+
+    transacoes_df['TipoCusto'] = transacoes_df.apply(definir_tipo_custo, axis=1)
     
+    # Ordenação cronológica
     transacoes_df = transacoes_df.sort_values(by='Data')
     
     # ====================================================================
-    # PASSO 2: CÁLCULOS PRINCIPAIS E DEFINIÇÕES SEGURAS
+    # PASSO 2: SEPARAÇÃO ATÔMICA (RECEITAS VS DESPESAS)
     # ====================================================================
-    
+    # Usamos cópias para evitar avisos de SettingWithCopy do Pandas
     df_receitas = transacoes_df[transacoes_df['Valor'] > 0].copy()
-    despesas = transacoes_df[transacoes_df['Valor'] < 0].copy()
+    df_despesas = transacoes_df[transacoes_df['Valor'] < 0].copy()
     
     receita_total = df_receitas['Valor'].sum()
-    despesa_total = despesas['Valor'].sum() 
+    despesa_total = df_despesas['Valor'].sum() # Valor negativo
     lucro_liquido = receita_total + despesa_total 
 
-    entidades_genericas = ['Pix Recebido', 'Desconhecido', 'Descrição Ausente', 'Pix Enviado', 'Doc Recebido', 'Ted Recebida']
-    df_vendas_reais = df_receitas[~df_receitas['Entidade'].isin(entidades_genericas)]
+    # Entidades que não representam vendas reais (ajuste conforme seu banco)
+    entidades_ignorar_vendas = ['Pix Recebido', 'Transferência entre Contas', 'Saldo Inicial']
+    df_vendas_reais = df_receitas[~df_receitas['Entidade'].isin(entidades_ignorar_vendas)]
     
     # ====================================================================
-    # PASSO 3: CÁLCULO DOS KPIS ESTRATÉGICOS
+    # PASSO 3: CÁLCULOS DE ENGENHARIA FINANCEIRA (KPIS)
     # ====================================================================
 
-    df_custos_fixos_mapa = despesas[despesas['TipoCusto'] == 'Custo Fixo']
+    # 1. Custos Fixos (O que mantém a porta aberta)
+    custos_fixos_total = df_despesas[df_despesas['TipoCusto'] == 'Custo Fixo']['Valor'].sum()
     
-    custos_fixos_total = df_custos_fixos_mapa['Valor'].sum() 
-    custos_variaveis_total = despesas[despesas['TipoCusto'] == 'Custo Variável']['Valor'].sum() 
-    custos_pessoais_total = despesas[despesas['TipoCusto'] == 'Despesa Pessoal']['Valor'].sum() 
+    # 2. Custos Variáveis (O que varia com a venda/operação)
+    custos_variaveis_total = df_despesas[df_despesas['TipoCusto'] == 'Custo Variável']['Valor'].sum()
     
-    despesa_operacional_total = custos_fixos_total + custos_variaveis_total 
+    # 3. Despesas Pessoais (O "Pró-labore" ou retiradas do sócio - Crucial para o Score)
+    custos_pessoais_total = df_despesas[df_despesas['TipoCusto'] == 'Despesa Pessoal']['Valor'].sum()
     
+    # 4. Margem de Contribuição (Receita - Custos Variáveis)
+    # Nota: custos_variaveis_total é negativo, por isso somamos.
+    margem_contribuicao_total = receita_total + custos_variaveis_total
+    percent_margem_contribuicao = (margem_contribuicao_total / receita_total * 100) if receita_total > 0 else 0
+    
+    # 5. Lucro Operacional (O que o negócio gera ANTES das retiradas pessoais e impostos não operacionais)
+    despesa_operacional_total = custos_fixos_total + custos_variaveis_total
     lucro_operacional_total = receita_total + despesa_operacional_total
     
-    margem_contribuicao_total = receita_total + custos_variaveis_total
-    
-    percent_margem_contribuicao = (margem_contribuicao_total / receita_total) * 100 if receita_total > 0 else 0
-    
-    percent_margem_liquida = (lucro_liquido / receita_total) * 100 if receita_total > 0 else 0
-    
+    # 6. Ponto de Equilíbrio (Quanto preciso faturar para não ter prejuízo)
+    # PE = Custos Fixos / % Margem de Contribuição
     ponto_de_equilibrio = (abs(custos_fixos_total) / (percent_margem_contribuicao / 100)) if percent_margem_contribuicao > 0 else 0
     
+    # 7. Métricas de Vendas
     num_vendas = len(df_vendas_reais)
     ticket_medio = receita_total / num_vendas if num_vendas > 0 else 0
 
     # ====================================================================
-    # PASSO 4: CÁLCULO DOS INDICADORES DO DASHBOARD
+    # PASSO 4: RANKINGS E AGRUPAMENTOS (PARA O DASHBOARD)
     # ====================================================================
 
+    def preparar_lista_ranking(df_origem, coluna_agrupadora, top_n=5):
+        if df_origem.empty: return []
+        return (df_origem.groupby(coluna_agrupadora)['Valor']
+                .sum().abs()
+                .sort_values(ascending=False)
+                .head(top_n)
+                .reset_index()
+                .values.tolist())
+
+    ranking_despesas = preparar_lista_ranking(df_despesas, 'Categoria')
+    top_fornecedores = preparar_lista_ranking(df_despesas[df_despesas['Categoria'] == 'Fornecedores'], 'Entidade')
+    top_clientes = preparar_lista_ranking(df_vendas_reais, 'Entidade')
+    ranking_custos_fixos = preparar_lista_ranking(df_despesas[df_despesas['TipoCusto'] == 'Custo Fixo'], 'Categoria', top_n=10)
+
     def to_sorted_list(series):
-        if not series.empty: 
-            return series.reset_index().values.tolist()
-        return []
-
-    # --- Rankings e Tops ---
-    despesas_ranking_series = despesas.groupby('Categoria')['Valor'].sum().abs().sort_values(ascending=False).head(5)
-    ranking_despesas = to_sorted_list(despesas_ranking_series) 
-
-    df_fornecedores = despesas[despesas['Categoria'] == 'Fornecedores']
-    top_fornecedores_series = df_fornecedores.groupby('Entidade')['Valor'].sum().abs().sort_values(ascending=False).head(5)
-    top_fornecedores = to_sorted_list(top_fornecedores_series) 
-    
-    top_clientes_series = df_vendas_reais.groupby('Entidade')['Valor'].sum().sort_values(ascending=False).head(5)
-    top_clientes = to_sorted_list(top_clientes_series)
-
-    ranking_custos_fixos_series = df_custos_fixos_mapa.groupby('Categoria')['Valor'].sum().abs().sort_values(ascending=False)
-    ranking_custos_fixos = to_sorted_list(ranking_custos_fixos_series)
+        return (
+            series.sort_values(ascending=False)
+            .reset_index()
+            .to_dict(orient='records')
+        )
 
     # --- Breakdown para IA ---
     breakdown_por_categoria = {}
@@ -135,7 +218,7 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
     for categoria in top_categorias_nomes:
         if categoria == 'Não Categorizado':
             continue
-        df_categoria_especifica = despesas[despesas['Categoria'] == categoria]
+        df_categoria_especifica = df_despesas[df_despesas['Categoria'] == categoria]
         top_entidades_na_categoria_series = df_categoria_especifica.groupby('Entidade')['Valor'].sum().abs().sort_values(ascending=False).head(3)
         breakdown_por_categoria[categoria] = to_sorted_list(top_entidades_na_categoria_series)
     print(f"--- [ANALISE] Breakdown de Categorias gerado: {breakdown_por_categoria} ---")
@@ -143,8 +226,8 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
     # --- Alertas de Variação ---
     alertas_variacao = []
     # (Lógica de Alertas sem alteração)
-    if 'Categoria' in despesas.columns and not despesas['Categoria'].isnull().all():
-        df_despesas_variacao = despesas.copy()
+    if 'Categoria' in df_despesas.columns and not df_despesas['Categoria'].isnull().all():
+        df_despesas_variacao = df_despesas.copy()
         df_despesas_variacao['MesAno'] = df_despesas_variacao['Data'].dt.to_period('M')
         mes_recente = df_despesas_variacao['MesAno'].max()
         num_meses_total = df_despesas_variacao['MesAno'].nunique()
@@ -160,90 +243,106 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
                     elif variacao < -0.2: alertas_variacao.append(f"✅ Gasto com '{categoria}' reduziu {abs(variacao):.0%}.")
     
     # --- Fluxo de Caixa Diário e Projeção ---
+    # ====================================================================
+    # PASSO 5: FLUXO DE CAIXA DIÁRIO E PROJEÇÃO (DETERMINÍSTICO)
+    # ====================================================================
     fluxo_caixa_diario_data = []
     if not transacoes_df.empty:
-        # (Lógica de Projeção sem alteração)
+        # Agrupa por dia e calcula saldo acumulado
         fluxo_diario = transacoes_df.groupby(transacoes_df['Data'].dt.date)['Valor'].sum()
-        saldo_diario = fluxo_diario.cumsum() + saldo_inicial
-        saldo_diario_df = saldo_diario.reset_index()
-        saldo_diario_df.columns = ['data_dt', 'saldo']
-        data_final_dt = saldo_diario.index[-1] 
-        saldo_final = saldo_diario.iloc[-1]   
-        saldo_diario_df['data'] = pd.to_datetime(saldo_diario_df['data_dt']).dt.strftime('%d/%m')
-        historico_data = saldo_diario_df.drop(columns=['data_dt']).to_dict('records')
-        data_min = transacoes_df['Data'].min()
+        saldo_diario = (fluxo_diario.cumsum() + saldo_inicial).round(2)
+        
+        historico_data = [
+            {'data': data.strftime('%d/%m'), 'saldo': float(saldo)}
+            for data, saldo in saldo_diario.items()
+        ]
+        
+        # Cálculo de Projeção Linear (Baseado na média do período atual)
         data_max = transacoes_df['Data'].max()
-        dias_no_periodo = (data_max - data_min).days + 1
-        dias_no_periodo = max(dias_no_periodo, 1)
-        fluxo_liquido_diario_projetado = lucro_liquido / dias_no_periodo
+        data_min = transacoes_df['Data'].min()
+        dias_periodo = max((data_max - data_min).days, 1)
+        media_liquida_diaria = lucro_liquido / dias_periodo
+        
         projecao_data = []
-        for d in range(1, 31):
-            nova_data_dt = data_final_dt + timedelta(days=d)
-            novo_saldo = saldo_final + (d * fluxo_liquido_diario_projetado)
-            projecao_data.append({'data': nova_data_dt.strftime('%d/%m'), 'saldo_projetado': novo_saldo })
+        ultimo_saldo = float(saldo_diario.iloc[-1])
+        for i in range(1, 31):
+            nova_data = data_max + timedelta(days=i)
+            valor_projetado = round(float(ultimo_saldo + (i * media_liquida_diaria)), 2)
+            projecao_data.append({
+                'data': nova_data.strftime('%d/%m'),
+                'saldo_projetado': valor_projetado
+            })
+        
+        # Une histórico e projeção
         if historico_data:
             historico_data[-1]['saldo_projetado'] = historico_data[-1]['saldo']
         fluxo_caixa_diario_data = historico_data + projecao_data
         
-    raw_transactions_list = transacoes_df.replace({np.nan: None}).to_dict('records')
     
-    # --- Transações Não Categorizadas (com sugestão da IA) ---
-    # (Sem alteração)
-    df_nao_categorizadas = transacoes_df[transacoes_df['Categoria'].isnull()].drop_duplicates(subset=['Entidade'])
-    categorias_validas_do_usuario = transacoes_df['Categoria'].dropna().unique().tolist()
-    if not categorias_validas_do_usuario:
-        categorias_validas_do_usuario = ['Vendas', 'Fornecedores', 'Impostos', 'Assinaturas', 'Operacional', 'Outras Despesas']
-    print(f"--- [IA Categoria] Usando lista de categorias dinâmica: {categorias_validas_do_usuario} ---")
-    lista_nao_categorizadas_com_sugestoes = []
-    if sugerir_categoria_ia: 
-        print(f"--- [IA Categoria] Analisando {len(df_nao_categorizadas)} transações não categorizadas... ---")
-        for index, row in df_nao_categorizadas.iterrows():
-            descricao = row['Descrição']
-            sugestao = sugerir_categoria_ia(descricao, categorias_validas_do_usuario) 
-            linha_dict = row.replace({np.nan: None}).to_dict()
-            linha_dict['suggestedCategory'] = sugestao
-            lista_nao_categorizadas_com_sugestoes.append(linha_dict)
-        print("--- [IA Categoria] Análise de sugestões concluída. ---")
-    else:
-        lista_nao_categorizadas_com_sugestoes = df_nao_categorizadas.replace({np.nan: None}).to_dict('records')
+    # ====================================================================
+    # PASSO 6: SUGESTÕES DA IA (APENAS RÓTULOS, SEM AFETAR CÁLCULOS)
+    # ====================================================================
+    # Filtramos o que realmente não tem categoria para a IA tentar ajudar
+    df_pendentes = transacoes_df[transacoes_df['Categoria'].isnull()].copy()
+    # Removemos duplicatas de descrição para economizar tokens/tempo de IA
+    df_pendentes_unicos = df_pendentes.drop_duplicates(subset=['Entidade'])
+    
+    lista_nao_categorizadas = []
+    categorias_existentes = list(mapa_tipos.keys()) if mapa_tipos else ["Vendas", "Fornecedores", "Operacional"]
 
+    for _, row in df_pendentes_unicos.iterrows():
+        sugestao = None
+        if sugerir_categoria_ia:
+            # A IA apenas sugere com base na descrição original
+            sugestao = sugerir_categoria_ia(row['Descrição'], categorias_existentes)
+        
+        item_dict = row.replace({np.nan: None}).to_dict()
+        item_dict['suggestedCategory'] = sugestao
+        lista_nao_categorizadas.append(item_dict)
+
+    # Prepara transações brutas para o frontend (JSON serializable)
+    raw_transactions_list = transacoes_df.replace({np.nan: None}).to_dict('records')
     # ====================================================================
     # PASSO 5: CONSOLIDAR O JSON DE RESPOSTA
     # ====================================================================
         
     return {
+        "mesReferencia": mes_referencia, # Adicionado aqui!
         "kpis": {
-            "receitaTotal": round(float(receita_total), 2), 
-            "despesaTotal": round(float(despesa_total), 2), 
-            "lucroLiquido": round(float(lucro_liquido), 2),
-            "custosFixos": round(float(custos_fixos_total), 2),
-            "custosVariaveis": round(float(custos_variaveis_total), 2),
-            "margemContribuicao": round(float(margem_contribuicao_total), 2),
-            "percentMargemContribuicao": round(float(percent_margem_contribuicao), 2),
-            "pontoDeEquilibrio": round(float(ponto_de_equilibrio), 2),
-            "ticketMedio": round(float(ticket_medio), 2),
-            "numVendas": int(num_vendas),
-            "despesaOperacional": round(float(despesa_operacional_total), 2),
-            "lucroOperacional": round(float(lucro_operacional_total), 2),
-            "custosPessoais": round(float(custos_pessoais_total), 2),
-            "percentMargemLiquida": round(float(percent_margem_liquida), 2)
+            "receitaTotal": {"current": round(float(receita_total), 2)},
+            "despesaTotal": {"current": round(float(despesa_total), 2)},
+            "lucroLiquido": {"current": round(float(lucro_liquido), 2)},
+            "custosFixos": {"current": round(float(custos_fixos_total), 2)},
+            "custosVariaveis": {"current": round(float(custos_variaveis_total), 2)},
+            "margemContribuicao": {"current": round(float(margem_contribuicao_total), 2)},
+            "percentMargemContribuicao": {"current": round(float(percent_margem_contribuicao), 2)},
+            "pontoDeEquilibrio": {"current": round(float(ponto_de_equilibrio), 2)},
+            "ticketMedio": {"current": round(float(ticket_medio), 2)},
+            "numVendas": {"current": int(num_vendas)},
+            "despesaOperacional": {"current": round(float(despesa_operacional_total), 2)},
+            "lucroOperacional": {"current": round(float(lucro_operacional_total), 2)},
+            "custosPessoais": {"current": round(float(custos_pessoais_total), 2)}
         },
         "rankingDespesas": ranking_despesas,
         "topFornecedores": top_fornecedores,
         "topClientes": top_clientes,
-        "alertasVariacao": alertas_variacao,
         "fluxoCaixaDiario": fluxo_caixa_diario_data,
-        "transacoesNaoCategorizadas": lista_nao_categorizadas_com_sugestoes,
+        "transacoesNaoCategorizadas": lista_nao_categorizadas,
         "rawTransactions": raw_transactions_list,
         "rankingCustosFixos": ranking_custos_fixos,
-        "breakdownCategorias": breakdown_por_categoria
-        # O 'orcamento' será adicionado na função comparativa
+        "alertasVariacao": [], # Pode ser implementado posteriormente se desejar
+        "breakdownCategorias": {} # Pode ser preenchido se necessário
     }
 
 # --- [FUNÇÃO ATUALIZADA V5.5] ---
 # Agora busca Metas E Orçamento
 # ---
+# ====================================================================
+# PASSO 8: ANÁLISE COMPARATIVA (PERIODOS ANTERIORES)
+# ====================================================================
 def analisar_fluxo_de_caixa_comparativo(df_atual, df_anterior, user_id=None, app=None, period_name=None):
+    # 1. Executa a análise base. 
+    # Agora analise_atual['kpis']['receitaTotal'] é um DICT, não um número.
     analise_atual = analisar_fluxo_de_caixa(df_atual, saldo_inicial=0.0, user_id=user_id, app=app)
     analise_anterior = analisar_fluxo_de_caixa(df_anterior, saldo_inicial=0.0, user_id=user_id, app=app)
 
@@ -251,158 +350,115 @@ def analisar_fluxo_de_caixa_comparativo(df_atual, df_anterior, user_id=None, app
     kpis_anteriores = analise_anterior.get("kpis", {})
 
     mapa_metas = {}
-    mapa_orcamento = {} # <-- [NOVO V5.5]
+    mapa_orcamento = {}
     
     if user_id and app and period_name:
-        try:
-            with app.app_context():
-                # Busca Metas (OKRs)
-                metas_db = Meta.query.filter_by(
-                    user_id=user_id, 
-                    period=period_name
-                ).all()
+        with app.app_context():
+            try:
+                from models import Meta, Orcamento # Garanta que os modelos estão acessíveis
+                metas_db = Meta.query.filter_by(user_id=user_id, period=period_name).all()
                 mapa_metas = {meta.kpi_name: meta.target_value for meta in metas_db}
-                print(f"--- [ANALISE] Metas carregadas para o período '{period_name}': {mapa_metas} ---")
                 
-                # --- [NOVO V5.5] Busca Orçamento (Budget) ---
-                orcamentos_db = Orcamento.query.filter_by(
-                    user_id=user_id,
-                    period=period_name
-                ).all()
+                orcamentos_db = Orcamento.query.filter_by(user_id=user_id, period=period_name).all()
                 mapa_orcamento = {item.item_name: item.budget_value for item in orcamentos_db}
-                print(f"--- [ANALISE] Orçamento carregado para o período '{period_name}': {mapa_orcamento} ---")
-                # --- [FIM DA MUDANÇA] ---
-
-        except Exception as e:
-            print(f"--- [ANALISE] Erro ao carregar metas/orçamento: {e} ---")
+            except Exception as e:
+                print(f"--- [COMPARATIVO] Erro ao carregar Metas/Orcamento: {e} ---")
 
     def _calculate_percentage_change(current, previous):
-        if previous is None or previous == 0:
-            if current > 0: return 1.0 
-            if current < 0: return -1.0
-            return None 
-        return (current - previous) / abs(previous)
+        # Garante que estamos lidando com números nas operações matemáticas
+        curr_num = current if isinstance(current, (int, float)) else current.get("current", 0)
+        prev_num = previous if isinstance(previous, (int, float)) else previous.get("current", 0)
+        
+        if prev_num is None or prev_num == 0:
+            return 1.0 if curr_num != 0 else 0.0
+        return (curr_num - prev_num) / abs(prev_num)
 
-    # --- [ATUALIZADO V5.5] ---
-    # O 'build_comparative_kpi' agora também injeta o 'budget' (orçado)
-    # ---
-    def _build_comparative_kpi(kpi_name):
-        current_val = kpis_atuais.get(kpi_name, 0)
-        previous_val = kpis_anteriores.get(kpi_name) 
-        target_val = mapa_metas.get(kpi_name)
-        budget_val = mapa_orcamento.get(kpi_name) # <-- [NOVO V5.5]
+    def _build_comparative_kpi(kpi_key):
+        # ACESSO SEGURO: Extraímos o valor numérico de dentro do dicionário retornado
+        current_data = kpis_atuais.get(kpi_key, {"current": 0})
+        previous_data = kpis_anteriores.get(kpi_key, {"current": 0})
+        
+        # Se for um dicionário (novo padrão), pega o 'current'. Se for número (velho), usa direto.
+        current_val = current_data.get("current", 0) if isinstance(current_data, dict) else current_data
+        previous_val = previous_data.get("current", 0) if isinstance(previous_data, dict) else previous_data
+        
         return {
             "current": current_val,
             "change": _calculate_percentage_change(current_val, previous_val),
-            "target": target_val,
-            "budget": budget_val # <-- [NOVO V5.5]
+            "target": mapa_metas.get(kpi_key),
+            "budget": mapa_orcamento.get(kpi_key)
         }
-    # --- [FIM DA MUDANÇA] ---
 
-    kpis_final_comparativo = {
-        "receitaTotal": _build_comparative_kpi("receitaTotal"),
-        "despesaTotal": _build_comparative_kpi("despesaTotal"),
-        "lucroLiquido": _build_comparative_kpi("lucroLiquido"),
-        "custosFixos": _build_comparative_kpi("custosFixos"),
-        "custosVariaveis": _build_comparative_kpi("custosVariaveis"),
-        "margemContribuicao": _build_comparative_kpi("margemContribuicao"),
-        "percentMargemContribuicao": _build_comparative_kpi("percentMargemContribuicao"),
-        "pontoDeEquilibrio": _build_comparative_kpi("pontoDeEquilibio"), # (Corrigindo meu próprio erro de digitação anterior)
-        "ticketMedio": _build_comparative_kpi("ticketMedio"),
-        "numVendas": _build_comparative_kpi("numVendas"),
-        "despesaOperacional": _build_comparative_kpi("despesaOperacional"),
-        "lucroOperacional": _build_comparative_kpi("lucroOperacional"),
-        "custosPessoais": _build_comparative_kpi("custosPessoais"),
-        "percentMargemLiquida": _build_comparative_kpi("percentMargemLiquida")
-    }
+    # Reconstruímos o dicionário de KPIs garantindo que todas as chaves sejam processadas
+    keys_to_process = set(list(kpis_atuais.keys()) + list(kpis_anteriores.keys()))
+    kpis_final = {key: _build_comparative_kpi(key) for key in keys_to_process if key}
 
-    analise_atual["kpis"] = kpis_final_comparativo
-    
-    # --- [NOVO V5.5] Adiciona o mapa de orçamento completo ao JSON ---
-    # Isso permite o DRE "Orçado vs. Realizado" por categoria
+    analise_atual["kpis"] = kpis_final
     analise_atual["orcamento"] = mapa_orcamento
-    # --- [FIM DA MUDANÇA] ---
-
-    # Limpa as chaves obsoletas (que o frontend não usa mais)
-    analise_atual.pop("margemContribuicaoPorProduto", None)
-    analise_atual.pop("assinaturas", None)
-    analise_atual.pop("isMargemContribuicaoReal", None)
     
     return analise_atual
-
     # ====================================================================
     # --- [NOVO NÍVEL 10] FUNÇÃO DE CÁLCULO DO SCORE ---
     # ====================================================================
+    # ====================================================================
+# PASSO 9: LEADPYM SCORE (A NOTA DA SAÚDE FINANCEIRA)
+# ====================================================================
     def calcular_leadpym_score(historico_kpis):
         """
-        Calcula o "LeadPym Score" com base no histórico de KPIs dos últimos 6 meses.
-        Recebe uma lista de dicionários (kpis) e retorna um score (0-100) e uma "nota".
+        Avalia a saúde da empresa baseada nos KPIs.
+        historico_kpis: Lista de objetos de KPIs (com 'current')
         """
-        if not historico_kpis or len(historico_kpis) < 1:
-            return {"score": 0, "nota": "F", "analise": "Dados insuficientes."}
+        if not historico_kpis:
+            return {"score": 0, "nota": "-", "analise": "Aguardando dados para avaliação."}
 
-        # --- Pega a média dos KPIs ---
-        # (usamos np.mean para tratar 'None' como 'NaN' e ignorá-lo)
-        avg_lucro_op = np.nanmean([k.get('lucroOperacional', {}).get('current') for k in historico_kpis])
-        avg_custos_pess = np.nanmean([k.get('custosPessoais', {}).get('current') for k in historico_kpis])
-        avg_margem_contrib_pct = np.nanmean([k.get('percentMargemContribuicao', {}).get('current') for k in historico_kpis])
+        # Extração de Médias (Usando os valores 'current' de cada mês no histórico)
+        def get_avg(key):
+            vals = [k.get(key, {}).get('current', 0) for k in historico_kpis if k.get(key)]
+            return np.mean(vals) if vals else 0
+
+        avg_lucro_op = get_avg('lucroOperacional')
+        avg_custos_pess = get_avg('custosPessoais')
+        avg_margem_pct = get_avg('percentMargemContribuicao')
         
         score = 0
-        analise_pontos = []
+        mensagens = []
 
-        # --- 1. Saúde Operacional (Peso 40) ---
-        # A empresa dá lucro operacional na média?
+        # 1. Lucratividade (40 pts)
         if avg_lucro_op > 0:
             score += 40
-            analise_pontos.append("✅ (40 pts) A empresa é operacionalmente lucrativa (média).")
+            mensagens.append("A operação é lucrativa.")
         else:
-            analise_pontos.append("❌ (0 pts) A empresa opera com prejuízo na média.")
+            mensagens.append("Alerta: Operação no prejuízo.")
 
-        # --- 2. Disciplina do Sócio (Peso 30) ---
-        # O sócio retira MENOS do que a empresa gera? (O "Nível 5")
-        # (abs() pois avg_custos_pess é negativo)
+        # 2. Disciplina do Sócio (30 pts)
+        # Se o lucro op > 0 e a retirada (negativa) for menor que o lucro
         if avg_lucro_op > 0 and abs(avg_custos_pess) < avg_lucro_op:
             score += 30
-            analise_pontos.append("✅ (30 pts) O sócio demonstra disciplina (retira menos do que o lucro operacional).")
-        else:
-            analise_pontos.append("❌ (0 pts) As retiradas pessoais são maiores que o lucro do negócio.")
+            mensagens.append("Disciplina financeira do sócio detectada.")
+        elif avg_lucro_op > 0:
+            mensagens.append("Sócio retirando mais do que a empresa gera.")
 
-        # --- 3. Saúde da Margem (Peso 20) ---
-        # A margem de contribuição é saudável (definimos > 20% como saudável)
-        if avg_margem_contrib_pct > 20:
-            score += 20
-            analise_pontos.append(f"✅ (20 pts) A Margem de Contribuição é saudável ({avg_margem_contrib_pct:.1f}%).")
-        else:
-            analise_pontos.append(f"❌ (0 pts) A Margem de Contribuição está baixa ({avg_margem_contrib_pct:.1f}%).")
+        # 3. Eficiência de Margem (30 pts)
+        if avg_margem_pct > 25:
+            score += 30
+            mensagens.append("Margem de contribuição excelente.")
+        elif avg_margem_pct > 10:
+            score += 15
+            mensagens.append("Margem de contribuição em nível de atenção.")
 
-        # --- 4. Tendência (Peso 10) ---
-        # O Lucro Operacional do último mês é melhor que o do primeiro?
-        try:
-            lo_primeiro_mes = historico_kpis[0].get('lucroOperacional', {}).get('current', 0)
-            lo_ultimo_mes = historico_kpis[-1].get('lucroOperacional', {}).get('current', 0)
-            
-            if lo_ultimo_mes > lo_primeiro_mes:
-                score += 10
-                analise_pontos.append("✅ (10 pts) A tendência do Lucro Operacional é de crescimento.")
-            else:
-                analise_pontos.append("❌ (0 pts) A tendência do Lucro Operacional é de queda ou estagnação.")
-        except Exception:
-            pass # Ignora se não houver dados suficientes
-
-        # --- Conversão para Nota (A-F) ---
+        # Conversão para Nota
+        faixas = [(90, "A+"), (80, "A"), (70, "B"), (60, "C"), (50, "D")]
         nota = "F"
-        if score >= 90: nota = "A+"
-        elif score >= 80: nota = "A"
-        elif score >= 70: nota = "B"
-        elif score >= 60: nota = "C"
-        elif score >= 50: nota = "D"
+        for limite, letra in faixas:
+            if score >= limite:
+                nota = letra
+                break
 
         return {
             "score": int(score),
             "nota": nota,
-            "analise": " ".join(analise_pontos)
+            "analise": " ".join(mensagens)
         }
-    # --- [FIM DO NÍVEL 10] ---
 
 if __name__ == "__main__":
     print("Este é o script de análise. Ele deve ser chamado pela API em app.py.")
