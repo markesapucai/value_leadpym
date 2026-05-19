@@ -19,7 +19,7 @@ class User(db.Model):
     orcamentos = db.relationship('Orcamento', back_populates='user', lazy=True, cascade="all, delete-orphan")
 
 # ====================================================================
-# --- MODELO DE TRANSAÇÕES (ATUALIZADO V5.5) ---
+# --- MODELO DE TRANSAÇÕES (ATUALIZADO V5.6 - ENGINE DE INTELIGÊNCIA) ---
 # ====================================================================
 class Transaction(db.Model):
     __tablename__ = 'transactions'
@@ -28,30 +28,49 @@ class Transaction(db.Model):
     description = db.Column(db.String(500), nullable=False)
     value = db.Column(db.Float, nullable=False)
     entity = db.Column(db.String(200), index=True) 
-    category = db.Column(db.String(100), index=True) 
+    category = db.Column(db.String(100), default="Sem Categoria", index=True) 
     
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     user = db.relationship('User', back_populates='transactions')
 
-    # --- [NOVO V5.5] Colunas para o "Bisturi" (Split) ---
-    
-    # Marca a transação "pai" como 'True' depois de dividida
+    # --- [CONEXÃO ENGINE] CAMPOS PARA RASTREABILIDADE E ENGENHARIA DE CONFIANÇA ---
+    confidence_level = db.Column(db.String(50), default="NENHUMA")
+    matched_keyword = db.Column(db.String(100), nullable=True)
+    classification_rule = db.Column(db.String(255), nullable=True)
+
+    # --- [V5.5] Colunas para o "Bisturi" (Split) ---
     is_split = db.Column(db.Boolean, default=False, nullable=False, index=True)
-    
-    # Armazena o ID da transação "pai" (para as "filhas")
     parent_transaction_id = db.Column(db.Integer, db.ForeignKey('transactions.id'), nullable=True, index=True)
     
-    # Define a relação: uma "pai" pode ter várias "filhas"
-    children = db.relationship('Transaction', 
-                                backref=db.backref('parent', remote_side=[id]), 
-                                lazy=True, 
-                                cascade="all, delete-orphan")
-    # --- [FIM DA MUDANÇA] ---
+    children = db.relationship(
+        'Transaction',
+        backref=db.backref('parent', remote_side=[id]),
+        lazy=True,
+        cascade="all, delete-orphan",
+        single_parent=True
+    )
 
     __table_args__ = (db.UniqueConstraint('date', 'description', 'value', 'user_id', 'parent_transaction_id', name='_user_transaction_split_uc'),)
 
     def __repr__(self):
         return f'<Transaction {self.id} | {self.description[:30]} | {self.value}>'
+
+    # Método auxiliar para facilitar o retorno JSON no padrão do seu front
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "id_transacao": self.id, # Para evitar problemas de compatibilidade
+            "Data": self.date.strftime('%Y-%m-%d') if self.date else None,
+            "Descrição": self.description,
+            "Entidade": self.entity,
+            "Categoria": self.category,
+            "Valor": float(self.value),
+            "is_split": self.is_split,
+            "parent_transaction_id": self.parent_transaction_id,
+            "confidence_level": self.confidence_level,
+            "matched_keyword": self.matched_keyword,
+            "classification_rule": self.classification_rule
+        }
 # ====================================================================
 
 # --- MODELO DE REGRAS (Sem alterações) ---

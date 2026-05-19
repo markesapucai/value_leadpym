@@ -335,36 +335,49 @@ def create_app():
     @app.route('/salvar-regras', methods=['POST'])
     @jwt_required()
     def salvar_regras():
-        # (Sem alterações)
         current_user_id = get_jwt_identity()
         nova_regra = request.json
         if not nova_regra or 'entidade' not in nova_regra or 'categoria' not in nova_regra:
             return jsonify({"status": "erro", "mensagem": "Dados da regra inválidos"}), 400
         try:
+            entidade = nova_regra['entidade']
+            categoria = nova_regra['categoria']
+
+            # 1. Salva ou atualiza a regra de categorização
             rule = CategorizationRule.query.filter_by(
                 user_id=current_user_id, 
-                entity_name=nova_regra['entidade']
+                entity_name=entidade
             ).first()
+            
             if rule:
-                rule.category = nova_regra['categoria']
+                rule.category = categoria
             else:
                 rule = CategorizationRule(
-                    entity_name=nova_regra['entidade'],
-                    category=nova_regra['categoria'],
+                    entity_name=entidade,
+                    category=categoria,
                     user_id=current_user_id
                 )
                 db.session.add(rule)
+                
+            # 2. RETROALIMENTAÇÃO DA IA: Aplica a nova regra imediatamente nas transações existentes
+            transacoes_alvo = Transaction.query.filter_by(user_id=current_user_id, entity=entidade).all()
+            for tx in transacoes_alvo:
+                tx.category = categoria
+                tx.confidence_level = "MANUAL_USER"
+                tx.classification_rule = f"Classificado via regra manual do usuário para entidade: {entidade}"
+
             db.session.commit()
-            return jsonify({"status": "sucesso", "mensagem": "Regra salva com sucesso!"})
+            return jsonify({"status": "sucesso", "mensagem": "Regra salva e transações atualizadas com sucesso!"})
+            
         except Exception as e:
             db.session.rollback() 
             print(f"--- ERRO AO SALVAR REGRA: {e} ---")
             return jsonify({"status": "erro", "mensagem": "Falha ao salvar a regra no banco de dados."}), 500
 
+
     @app.route('/api/bulk-save-rules', methods=['POST'])
     @jwt_required()
     def bulk_save_rules():
-        # (Sem alterações)
         current_user_id = get_jwt_identity()
         data = request.get_json()
         rules = data.get('rules', [])
@@ -376,10 +389,13 @@ def create_app():
                 categoria = rule_data.get('categoria')
                 if not entidade or not categoria:
                     continue 
+                    
+                # 1. Salva/Atualiza a regra
                 regra_existente = CategorizationRule.query.filter_by(
                     user_id=current_user_id, 
                     entity_name=entidade
                 ).first()
+                
                 if regra_existente:
                     regra_existente.category = categoria
                 else:
@@ -389,12 +405,21 @@ def create_app():
                         category=categoria
                     )
                     db.session.add(nova_regra)
+                    
+                # 2. RETROALIMENTAÇÃO DA IA EM LOTE: Atualiza as transações no banco
+                transacoes_alvo = Transaction.query.filter_by(user_id=current_user_id, entity=entidade).all()
+                for tx in transacoes_alvo:
+                    tx.category = categoria
+                    tx.confidence_level = "MANUAL_USER"
+                    tx.classification_rule = "Classificado via salvamento em lote de regras pelo usuário"
+
             db.session.commit()
-            return jsonify({"msg": f"{len(rules)} regras salvas/atualizadas com sucesso!"}), 200
+            return jsonify({"msg": f"{len(rules)} regras salvas e transações sincronizadas com sucesso!"}), 200
+            
         except Exception as e:
             db.session.rollback()
             print(f"--- ERRO AO SALVAR REGRAS EM LOTE: {e} ---")
-            return jsonify({"msg": "Erro interno ao salvar regras."}), 500
+            return jsonify({"msg": "Erro interno ao salvar regras e atualizar transações."}), 500
 
     @app.route('/api/generate-report', methods=['POST'])
     @jwt_required()
@@ -596,8 +621,7 @@ def create_app():
             print(traceback.format_exc())
             return jsonify({"erro": "Erro interno ao salvar as metas."}), 500
             
-    # --- [INÍCIO DAS NOVAS ROTAS V5.0 (Orçamento)] ---
-    
+
     @app.route('/api/orcamento', methods=['GET'])
     @jwt_required()
     def get_orcamento():
@@ -844,25 +868,45 @@ def create_app():
     # --- [FIM DO NÍVEL 10] ---
     @app.cli.command("create-db")
     def create_db():
+        """Limpa o banco de dados antigo e cria um novo do zero."""
         with app.app_context():
+            print("💥 Derrubando tabelas antigas (se existirem)...")
+            db.drop_all()
+            
+            print("🏗️ Criando novas tabelas com a estrutura de IA e Splits...")
             db.create_all()
-        print("Banco de dados inicializado!")
+            
+            print("✅ Banco de dados resetado com sucesso total!")
 
     @app.route('/fix-db-migration', methods=['GET'])
     def fix_db_migration():
         from sqlalchemy import text
         try:
             with app.app_context():
-                # 1. Adiciona a coluna is_split (se não existir)
+                # 1. Adiciona a coluna is_split (caso não exista)
                 db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS is_split BOOLEAN DEFAULT FALSE;"))
                 
-                # 2. Adiciona a coluna parent_transaction_id (se não existir)
-                db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS parent_transaction_id INTEGER REFERENCES transactions(id);"))
+                # 2. Adiciona a coluna parent_transaction_id (caso não exista)
+                db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS parent_transaction_id INTEGER;"))
                 
+                # ====================================================================
+                # [NOVO V5.6] INJEÇÃO DOS CAMPOS DO MOTOR DE INTELIGÊNCIA FINANCEIRA
+                # ====================================================================
+                # 3. Adiciona confidence_level
+                db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS confidence_level VARCHAR(50) DEFAULT 'NENHUMA';"))
+                
+                # 4. Adiciona matched_keyword
+                db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS matched_keyword VARCHAR(100);"))
+                
+                # 5. Adiciona classification_rule
+                db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS classification_rule VARCHAR(255);"))
+
                 db.session.commit()
-                return "SUCESSO: Colunas 'is_split' e 'parent_transaction_id' adicionadas ao banco!", 200
+                return "SUCESSO: Banco atualizado com colunas do Split e do Motor de IA!", 200
+                
         except Exception as e:
             db.session.rollback()
+            print(f"--- ERRO NA MIGRAÇÃO: {e} ---")
             return f"ERRO AO ATUALIZAR: {str(e)}", 500
 
     return app
