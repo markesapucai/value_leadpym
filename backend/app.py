@@ -1,6 +1,10 @@
 import os
 import pandas as pd
 import traceback
+import tempfile
+import hashlib
+from collections import Counter
+from decimal import Decimal, InvalidOperation
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from dotenv import load_dotenv
@@ -16,7 +20,7 @@ from reviewer import Reviewer
 import math
 
 # --- [ATUALIZADO V5.0] Importa o novo modelo de Orçamento ---
-from models import User, CategorizationRule, Transaction, CategoryType, Meta, Orcamento
+from models import User, CategorizationRule, Transaction, CategoryType, Meta, Orcamento, BankAccount, BankStatement, StatementTransaction
 # --- [ATUALIZADO V5.0] Remove a importação da IA obsoleta ---
 from ai_handler import gerar_sumario_ia, sugerir_categoria_ia, get_entity_from_ai 
 from parsers import parse_universal_extrato, BankParser
@@ -25,6 +29,7 @@ from datetime import datetime, date, timedelta
 
 from extensions import db
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.exceptions import RequestEntityTooLarge
 from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identity, JWTManager
 from datetime import datetime, date
 from dateutil.relativedelta import relativedelta
@@ -56,7 +61,10 @@ def create_app():
 
     app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL')
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-    app.config['JWT_SECRET_KEY'] = os.getenv('JWT_SECRET_KEY', 'default-super-secret-key')
+    app.config['JWT_SECRET_KEY'] = os.getenv('JWT_SECRET_KEY')
+    if not app.config['JWT_SECRET_KEY']:
+        raise RuntimeError('JWT_SECRET_KEY deve ser configurada antes de iniciar o servidor.')
+    app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024
     app.config["JWT_TOKEN_LOCATION"] = ["headers"]
     app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(hours=1)
 
@@ -67,7 +75,7 @@ def create_app():
     @app.route('/register', methods=['POST'])
     def register():
         # (Sem alterações)
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         email = data.get('email')
         password = data.get('password')
         if not email or not password:
@@ -83,7 +91,7 @@ def create_app():
     @app.route('/login', methods=['POST'])
     def login():
         # (Sem alterações)
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         email = data.get('email')
         password = data.get('password')
         user = User.query.filter_by(email=email).first()
@@ -91,6 +99,61 @@ def create_app():
             access_token = create_access_token(identity=str(user.id))
             return jsonify(access_token=access_token)
         return jsonify({"msg": "Email ou senha inválidos"}), 401
+
+    @app.route('/api/accounts', methods=['GET', 'POST'])
+    @jwt_required()
+    def accounts():
+        user_id = get_jwt_identity()
+        if request.method == 'GET':
+            items = BankAccount.query.filter_by(user_id=user_id).order_by(BankAccount.name).all()
+            return jsonify([{"id": item.id, "name": item.name} for item in items])
+        data = request.get_json(silent=True) or {}
+        name = data.get('name')
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 120:
+            return jsonify({"erro": "Informe um nome de conta de até 120 caracteres."}), 400
+        name = name.strip()
+        if BankAccount.query.filter_by(user_id=user_id, name=name).first():
+            return jsonify({"erro": "Já existe uma conta com esse nome."}), 409
+        account = BankAccount(user_id=user_id, name=name)
+        db.session.add(account)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify({"erro": "Já existe uma conta com esse nome."}), 409
+        return jsonify({"id": account.id, "name": account.name}), 201
+
+    @app.route('/api/accounts/<int:account_id>/balance', methods=['GET'])
+    @jwt_required()
+    def account_balance(account_id):
+        user_id = get_jwt_identity()
+        account = BankAccount.query.filter_by(id=account_id, user_id=user_id).first()
+        if not account:
+            return jsonify({"erro": "Conta não encontrada."}), 404
+        anchor = BankStatement.query.filter(
+            BankStatement.account_id == account.id,
+            BankStatement.opening_date.isnot(None),
+            BankStatement.opening_date <= date.today()
+        ).order_by(BankStatement.opening_date.desc(), BankStatement.id.desc()).first()
+        if not anchor:
+            return jsonify({"account": account.name, "balance_available": False})
+        transactions = db.session.query(Transaction).join(
+            StatementTransaction, StatementTransaction.transaction_id == Transaction.id
+        ).join(BankStatement, BankStatement.id == StatementTransaction.statement_id).filter(
+            BankStatement.account_id == account.id, Transaction.user_id == user_id,
+            Transaction.parent_transaction_id.is_(None), Transaction.date >= anchor.opening_date,
+            Transaction.date <= date.today()
+        ).all()
+        movement = sum((Decimal(str(tx.value)) for tx in transactions), Decimal('0'))
+        return jsonify({
+            "account": account.name, "balance_available": True,
+            "opening_date": anchor.opening_date.isoformat(),
+            "opening_balance": float(anchor.opening_balance),
+            "movement": float(movement),
+            "estimated_balance": float(anchor.opening_balance + movement),
+            "last_transaction_date": max((tx.date for tx in transactions), default=None).isoformat() if transactions else None,
+            "transaction_count": len(transactions)
+        })
 
     @app.route('/upload', methods=['POST'])
     @jwt_required()
@@ -108,6 +171,38 @@ def create_app():
             if not arquivos or (len(arquivos) == 1 and arquivos[0].filename == ''): 
                 return jsonify({"erro": "Nenhum arquivo enviado"}), 400
                 
+            raw_account_id = request.form.get('account_id')
+            account_id = request.form.get('account_id', type=int)
+            if raw_account_id and not account_id:
+                return jsonify({"erro": "Conta inválida."}), 400
+            account = None
+            statement = None
+            opening_date = None
+            opening_balance = None
+            if account_id:
+                account = BankAccount.query.filter_by(id=account_id, user_id=current_user_id).first()
+                if not account:
+                    return jsonify({"erro": "Conta não encontrada."}), 404
+                if len(arquivos) != 1:
+                    return jsonify({"erro": "Envie um extrato por vez para identificar sua origem."}), 400
+                balance_text = request.form.get('opening_balance', '').strip()
+                date_text = request.form.get('opening_date', '').strip()
+                if bool(balance_text) != bool(date_text):
+                    return jsonify({"erro": "Informe saldo e data inicial juntos."}), 400
+                if balance_text:
+                    try:
+                        opening_date = date.fromisoformat(date_text)
+                        opening_balance = Decimal(balance_text.replace(',', '.'))
+                        if not opening_balance.is_finite() or opening_balance.as_tuple().exponent < -2 or abs(opening_balance) > Decimal('9999999999999999.99'):
+                            raise ValueError()
+                    except (ValueError, InvalidOperation):
+                        return jsonify({"erro": "Saldo ou data inicial inválidos."}), 400
+
+            for arquivo in arquivos:
+                ext = os.path.splitext(arquivo.filename or '')[1].lower()
+                if ext not in ('.csv', '.xlsx'):
+                    return jsonify({"erro": "Use apenas arquivos CSV ou XLSX."}), 400
+
             os.makedirs("temp", exist_ok=True)
             
             # Instanciando os Motores (Backend Modular)
@@ -118,12 +213,20 @@ def create_app():
             
             # --- 1. PARSE ---
             for i, arquivo in enumerate(arquivos):
-                caminho_temp = os.path.join("temp", f"{current_user_id}_{i}_{arquivo.filename}")
-                arquivo.save(caminho_temp)
-                caminhos_temporarios.append(caminho_temp)
-                
+                ext = os.path.splitext(arquivo.filename)[1].lower()
+                with tempfile.NamedTemporaryFile(dir="temp", suffix=ext, delete=False) as temp_file:
+                    caminho_temp = temp_file.name
+                    caminhos_temporarios.append(caminho_temp)
+                    arquivo.save(temp_file)
+
+                if account:
+                    with open(caminho_temp, 'rb') as source:
+                        digest = hashlib.sha256(source.read()).hexdigest()
+                    if BankStatement.query.filter_by(account_id=account.id, file_digest=digest).first():
+                        return jsonify({"erro": "Este arquivo já foi importado para esta conta."}), 409
+
                 df_bruto, logs = parser_tool.parse(caminho_temp)
-                avisos_consolidados.extend(logs)
+                avisos_consolidados.extend([f"{arquivo.filename}: {log}" for log in logs])
                 
                 if df_bruto is not None and not df_bruto.empty: 
                     lista_de_dataframes.append(df_bruto)
@@ -133,18 +236,30 @@ def create_app():
                 
             df_final = pd.concat(lista_de_dataframes, ignore_index=True)
 
+            if account:
+                if opening_date and opening_date > df_final['date'].min().date():
+                    return jsonify({"erro": "A data inicial deve ser anterior ou igual à primeira transação."}), 400
+                statement = BankStatement(account_id=account.id, file_digest=digest,
+                    file_name=os.path.basename(arquivo.filename)[:255],
+                    opening_date=opening_date, opening_balance=opening_balance)
+                db.session.add(statement)
+                db.session.flush()
+
             # --- 2. NORMALIZAR & CATEGORIZAR ---
             df_final = normalizer.process_dataframe(df_final)
             df_final = engine.apply_rules(df_final)
 
             # --- 3. PERSISTÊNCIA & DEDUPLICAÇÃO ---
             # Consultamos o banco para respeitar o UniqueConstraint do seu Model
-            existing_transactions = db.session.query(
-                Transaction.date, Transaction.description, Transaction.value
-            ).filter_by(user_id=current_user_id).all()
-            
-            # Set de tuplas para busca rápida (O(1))
-            existing_set = set((t.date, t.description, t.value) for t in existing_transactions)
+            existing_query = db.session.query(Transaction.date, Transaction.description, Transaction.value).filter(
+                Transaction.user_id == current_user_id, Transaction.parent_transaction_id.is_(None))
+            if account:
+                existing_query = existing_query.join(
+                    StatementTransaction, StatementTransaction.transaction_id == Transaction.id
+                ).join(BankStatement, BankStatement.id == StatementTransaction.statement_id).filter(
+                    BankStatement.account_id == account.id)
+            existing_counts = Counter((t.date, t.description, t.value) for t in existing_query.all())
+            seen_counts = Counter()
 
             novos_objetos = []
             for _, row in df_final.iterrows():
@@ -153,7 +268,9 @@ def create_app():
                 desc_orig = row['description']
                 valor = row['amount']
                 
-                if (dt_obj, desc_orig, valor) not in existing_set:
+                key = (dt_obj, desc_orig, valor)
+                seen_counts[key] += 1
+                if seen_counts[key] > existing_counts[key]:
                     # Criando a instância do seu Model Transaction
                     nova_transacao = Transaction(
                         date=dt_obj,
@@ -165,17 +282,26 @@ def create_app():
                         is_split=False # Valor padrão do seu Model
                     )
                     novos_objetos.append(nova_transacao)
-                    existing_set.add((dt_obj, desc_orig, valor))
+
 
             if novos_objetos:
                 db.session.add_all(novos_objetos)
+                db.session.flush()
+                if statement:
+                    db.session.add_all([StatementTransaction(statement_id=statement.id, transaction_id=tx.id) for tx in novos_objetos])
+            if novos_objetos or statement:
                 db.session.commit()
 
             return jsonify({
                 "msg": f"Processamento concluído! {len(novos_objetos)} novas transações salvas.",
-                "avisos": avisos_consolidados
+                "avisos": avisos_consolidados, "descartadas_duplicadas": len(df_final) - len(novos_objetos)
             }), 200
 
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify({"erro": "Este extrato já foi importado ou há conflito de dados. Atualize a página e tente novamente."}), 409
+        except RequestEntityTooLarge:
+            return jsonify({"erro": "O envio excede o limite de 10 MB."}), 413
         except Exception as e:
             db.session.rollback()
             print(f"--- ERRO CRÍTICO NO UPLOAD: {traceback.format_exc()} ---")
@@ -217,13 +343,6 @@ def create_app():
         
         transacoes_atuais_db = query_atual.all()
 
-        # --- VÁLVULA DE ESCAPE PARA TESTES ---
-        # Se o mês atual estiver vazio, busca TUDO que o usuário tem no banco
-        if not transacoes_atuais_db:
-            print(f"[DEBUG] Período {period} vazio. Buscando todas as transações para o user {current_user_id}")
-            transacoes_atuais_db = Transaction.query.filter_by(user_id=current_user_id, is_split=False).all()
-        # -------------------------------------
-
         # 3. Busca de Dados Período ANTERIOR (para comparação/change)
         period_duration = end_date - start_date
         previous_end_date = start_date - timedelta(days=1)
@@ -259,7 +378,7 @@ def create_app():
                 df_atual=df_atual,
                 df_anterior=df_anterior,
                 user_id=current_user_id,
-                app=app # Passamos o app para o script acessar as Configurações de Categoria
+                app=app, period_name=period
             )
 
             # 6. RETORNO PARA O FRONTEND
@@ -379,7 +498,7 @@ def create_app():
     @jwt_required()
     def bulk_save_rules():
         current_user_id = get_jwt_identity()
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         rules = data.get('rules', [])
         if not rules:
             return jsonify({"msg": "Nenhuma regra para salvar."}), 400
@@ -426,7 +545,7 @@ def create_app():
     def generate_report():
         # (Sem alterações)
         current_user_id = get_jwt_identity()
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         period = data.get('period', 'this_month') 
         print(f"--- [IA Relatório] Gerando relatório para Usuário {current_user_id} no período {period} ---")
 
@@ -445,8 +564,8 @@ def create_app():
         period_duration = end_date - start_date
         previous_end_date = start_date - timedelta(days=1)
         previous_start_date = previous_end_date - period_duration
-        transacoes_atuais_db = Transaction.query.filter(Transaction.user_id == current_user_id, Transaction.date.between(start_date, end_date)).all()
-        transacoes_anteriores_db = Transaction.query.filter(Transaction.user_id == current_user_id, Transaction.date.between(previous_start_date, previous_end_date)).all()
+        transacoes_atuais_db = Transaction.query.filter(Transaction.user_id == current_user_id, Transaction.date.between(start_date, end_date), Transaction.is_split == False).all()
+        transacoes_anteriores_db = Transaction.query.filter(Transaction.user_id == current_user_id, Transaction.date.between(previous_start_date, previous_end_date), Transaction.is_split == False).all()
         df_atual = pd.DataFrame([t.__dict__ for t in transacoes_atuais_db]).drop(columns=['_sa_instance_state'], errors='ignore')
         df_anterior = pd.DataFrame([t.__dict__ for t in transacoes_anteriores_db]).drop(columns=['_sa_instance_state'], errors='ignore')
         for df in [df_atual, df_anterior]:
@@ -460,6 +579,8 @@ def create_app():
             app=app, 
             period_name=period
         )
+        if not transacoes_atuais_db:
+            return jsonify({"msg": "Não há transações no período selecionado."}), 400
         if not gerar_sumario_ia:
             return jsonify({"msg": "Função de IA não está disponível."}), 500
         try:
@@ -468,7 +589,7 @@ def create_app():
             return jsonify({"report_text": sumario_texto})
         except Exception as e:
             print(f"--- [IA Relatório] ERRO: {e} ---")
-            return jsonify({"msg": f"Erro ao gerar relatório da IA: {e}"}), 500
+            return jsonify({"msg": "Não foi possível gerar o relatório. Verifique a configuração do serviço de IA."}), 503
 
     @app.route('/api/category-types', methods=['GET'])
     @jwt_required()
@@ -516,7 +637,7 @@ def create_app():
     def save_category_types():
         # (Sem alterações)
         current_user_id = get_jwt_identity()
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         if not data or not isinstance(data, list):
             return jsonify({"erro": "Formato de dados inválido. Esperava uma lista."}), 400
         try:
@@ -578,7 +699,7 @@ def create_app():
     def save_metas():
         # (Sem alterações)
         current_user_id = get_jwt_identity()
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         period = data.get('period')
         metas_map = data.get('metas')
         if not period or not isinstance(metas_map, dict):
@@ -655,7 +776,7 @@ def create_app():
         Recebe um objeto (mapa) de orçamentos.
         """
         current_user_id = get_jwt_identity()
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         
         period = data.get('period')
         orcamento_map = data.get('orcamento') # Espera um { "receitaTotal": 10000, "Fornecedores": 5000 }
@@ -722,7 +843,7 @@ def create_app():
         Marca a "pai" como 'is_split = True' e cria as novas.
         """
         current_user_id = get_jwt_identity()
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         
         # Espera: {'splits': [{'value': 1000, 'category': 'Custo Op', 'description': 'desc 1'}, {'value': 500, 'category': 'Pessoal', 'description': 'desc 2'}]}
         splits = data.get('splits') 
@@ -868,46 +989,15 @@ def create_app():
     # --- [FIM DO NÍVEL 10] ---
     @app.cli.command("create-db")
     def create_db():
-        """Limpa o banco de dados antigo e cria um novo do zero."""
+        """Cria tabelas ausentes sem apagar dados existentes."""
         with app.app_context():
-            print("💥 Derrubando tabelas antigas (se existirem)...")
-            db.drop_all()
+            print("💥 Verificando tabelas existentes...")
+            # Dados existentes são preservados.
             
             print("🏗️ Criando novas tabelas com a estrutura de IA e Splits...")
             db.create_all()
             
-            print("✅ Banco de dados resetado com sucesso total!")
-
-    @app.route('/fix-db-migration', methods=['GET'])
-    def fix_db_migration():
-        from sqlalchemy import text
-        try:
-            with app.app_context():
-                # 1. Adiciona a coluna is_split (caso não exista)
-                db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS is_split BOOLEAN DEFAULT FALSE;"))
-                
-                # 2. Adiciona a coluna parent_transaction_id (caso não exista)
-                db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS parent_transaction_id INTEGER;"))
-                
-                # ====================================================================
-                # [NOVO V5.6] INJEÇÃO DOS CAMPOS DO MOTOR DE INTELIGÊNCIA FINANCEIRA
-                # ====================================================================
-                # 3. Adiciona confidence_level
-                db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS confidence_level VARCHAR(50) DEFAULT 'NENHUMA';"))
-                
-                # 4. Adiciona matched_keyword
-                db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS matched_keyword VARCHAR(100);"))
-                
-                # 5. Adiciona classification_rule
-                db.session.execute(text("ALTER TABLE transactions ADD COLUMN IF NOT EXISTS classification_rule VARCHAR(255);"))
-
-                db.session.commit()
-                return "SUCESSO: Banco atualizado com colunas do Split e do Motor de IA!", 200
-                
-        except Exception as e:
-            db.session.rollback()
-            print(f"--- ERRO NA MIGRAÇÃO: {e} ---")
-            return f"ERRO AO ATUALIZAR: {str(e)}", 500
+            print("✅ Tabelas verificadas com sucesso!")
 
     return app
 

@@ -9,3 +9,6 @@ gunicorn
 Flask-SQLAlchemy
 psycopg2-binary
 Flask-JWT-Extended
+rapidfuzz
+waitress
+python-dateutil

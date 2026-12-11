@@ -1,9 +1,35 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 
 function UploadComponent({ onUploadSuccess, onError }) {
   // MUDANÇA 1: O estado agora guarda uma LISTA de arquivos, não um só.
-  const [selectedFiles, setSelectedFiles] = useState([]); 
-  const [saldoInicial, setSaldoInicial] = useState('0');
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [resultado, setResultado] = useState(null);
+  const [accounts, setAccounts] = useState([]);
+  const [accountId, setAccountId] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [openingDate, setOpeningDate] = useState('');
+  const [openingBalance, setOpeningBalance] = useState('');
+
+  useEffect(() => {
+    const token = localStorage.getItem('authToken');
+    fetch('http://127.0.0.1:5000/api/accounts', { headers: { Authorization: 'Bearer ' + token } })
+      .then(async response => { if (!response.ok) throw new Error('Não foi possível carregar as contas.'); return response.json(); })
+      .then(setAccounts).catch(err => onError(err.message));
+  }, []);
+
+  const createAccount = async () => {
+    try {
+      const response = await fetch('http://127.0.0.1:5000/api/accounts', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + localStorage.getItem('authToken'), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: accountName })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.erro || 'Não foi possível criar a conta.');
+      setAccounts(previous => [...previous, data]); setAccountId(String(data.id)); setAccountName('');
+    } catch (err) { onError(err.message); }
+  }; 
+
   const [isLoading, setIsLoading] = useState(false);
   const [timer, setTimer] = useState(0);
   
@@ -24,12 +50,21 @@ function UploadComponent({ onUploadSuccess, onError }) {
   const handleFileChange = (event) => {
     // event.target.files é uma lista, então convertemos para um array e guardamos no estado.
     setSelectedFiles(Array.from(event.target.files));
+    setResultado(null);
     onError(null); 
   };
 
   // Em: src/components/UploadComponent.jsx
 
   const handleUpload = async () => {
+    if (!accountId) {
+      onError("Selecione ou crie uma conta.");
+      return;
+    }
+    if (selectedFiles.length !== 1) {
+      onError("Selecione um extrato por vez.");
+      return;
+    }
     if (selectedFiles.length === 0) {
       onError("Por favor, selecione um ou mais arquivos.");
       return;
@@ -48,7 +83,10 @@ function UploadComponent({ onUploadSuccess, onError }) {
     headers.append('Authorization', `Bearer ${token}`);
     
     const formData = new FormData();
-    formData.append('saldo_inicial', saldoInicial);
+    formData.append('account_id', accountId);
+    formData.append('opening_date', openingDate);
+    formData.append('opening_balance', openingBalance);
+
     
     selectedFiles.forEach(file => {
       formData.append('extratos[]', file);
@@ -60,7 +98,8 @@ function UploadComponent({ onUploadSuccess, onError }) {
         headers: headers,
         body: formData,
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
+      setResultado(data);
 
       if (!response.ok) {
         throw new Error(data.erro || data.msg || `Falha na requisição com status ${response.status}`);
@@ -75,15 +114,7 @@ function UploadComponent({ onUploadSuccess, onError }) {
   };
 
   // MUDANÇA 5: Lógica para mostrar o nome dos arquivos selecionados.
-  const renderFileNames = () => {
-    if (selectedFiles.length === 0) {
-      return 'Nenhum arquivo escolhido';
-    }
-    if (selectedFiles.length === 1) {
-      return selectedFiles[0].name;
-    }
-    return `${selectedFiles.length} arquivos selecionados`;
-  };
+  const renderFileNames = () => selectedFiles.length ? selectedFiles[0].name : 'Nenhum arquivo escolhido';
 
   return (
     <div 
@@ -102,32 +133,30 @@ function UploadComponent({ onUploadSuccess, onError }) {
       <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
         <img src="/logo.png" alt="Leadpym Logo" style={{ height: '60px', marginBottom: '0.8rem' }} />
         <h2 style={{margin: '0', color: 'var(--cor-texto-claro)', fontWeight: '300', fontSize: '1rem'}}>
-          Faça o upload de um ou mais extratos (.xlsx ou .csv)
+          Faça o upload de um extrato por vez (.xlsx ou .csv)
         </h2>
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.5rem', width: '80%' }}>
         
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-          <label htmlFor="saldoInicial" style={{color: 'var(--cor-texto-claro)', fontSize: '1.1rem', whiteSpace: 'nowrap'}}>Saldo Inicial (R$):</label>
-          <input
-            id="saldoInicial"
-            type="text" 
-            value={saldoInicial}
-            onChange={(e) => setSaldoInicial(e.target.value)}
-            placeholder="Ex: 1500,50"
-            style={{
-              padding: '0.6rem 1rem',
-              borderRadius: '8px',
-              border: '1px solid var(--cor-borda)',
-              backgroundColor: 'rgba(255, 255, 255, 0.1)',
-              color: 'var(--cor-texto-claro)',
-              fontSize: '1.1rem',
-              textAlign: 'right',
-              width: '120px'
-            }}
-          />
+        <label>Conta
+          <select value={accountId} onChange={event => setAccountId(event.target.value)}>
+            <option value="">Selecione uma conta</option>
+            {accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}
+          </select>
+        </label>
+        <div><label>Nova conta <input value={accountName} onChange={event => setAccountName(event.target.value)} maxLength={120} /></label>
+          <button type="button" disabled={!accountName.trim()} onClick={createAccount}>Criar conta</button>
         </div>
+        <p>Opcional: informe o saldo imediatamente antes dos lançamentos na data indicada.</p>
+        <label>Data inicial <input type="date" value={openingDate} onChange={event => setOpeningDate(event.target.value)} /></label>
+        <label>Saldo inicial (R$) <input type="number" step="0.01" value={openingBalance} onChange={event => setOpeningBalance(event.target.value)} /></label>
+        {resultado && <div role="status" style={{ textAlign: 'left', width: '100%' }}>
+          {resultado.msg && <p>{resultado.msg}</p>}
+          {resultado.avisos?.length > 0 && <ul>{resultado.avisos.map((aviso, index) => <li key={index}>{aviso}</li>)}</ul>}
+          {resultado.descartadas_duplicadas > 0 && <p>{resultado.descartadas_duplicadas} lançamento(s) com data, descrição e valor iguais foram ignorados como possíveis duplicatas. Confira se eram transações distintas.</p>}
+          {resultado.msg && <Link to="/app/dashboard">Ver dashboard</Link>}
+        </div>}
 
         {/* MUDANÇA 6: Adicionamos o atributo 'multiple' ao input */}
         <input 
@@ -135,7 +164,7 @@ function UploadComponent({ onUploadSuccess, onError }) {
           id="file-upload" 
           onChange={handleFileChange} 
           accept=".xlsx,.csv"
-          multiple 
+          
           style={{ display: 'none' }}
         />
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%', marginBottom: '0.5rem' }}>

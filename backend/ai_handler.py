@@ -152,186 +152,29 @@ def sugerir_categoria_ia(descricao: str, categorias_validas: list) -> str | None
 # Esta é a ÚNICA função que foi alterada.
 # Ela agora entende o JSON completo com Metas e Projeções.
 # ---
-def gerar_sumario_ia(analise_json: dict) -> str | None:
-    """
-    Recebe o JSON completo da análise (KPIs, Metas, Projeção, Breakdown) e gera um
-    Sumário Executivo e um Plano de Ação 5W2H em formato de texto.
-    """
-    try:
-        genai.configure(api_key=os.environ["GOOGLE_API_KEY"])
-    except KeyError:
-        print("ERRO CRÍTICO: Chave da API do Google não configurada.")
-        return "Serviço de IA não configurado. Verifique a chave da API."
-        
-    # Esta verificação é redundante se a de cima for mantida, mas por segurança:
-    if not genai: 
-        return "Serviço de IA não configurado (genai não importado)."
-
-    try:
-        # --- 1. Pré-processamento de Dados (Mais completo) ---
-        kpis = analise_json.get("kpis", {})
-        
-        # Formata os KPIs e Metas (OKRs)
-        kpi_str_list = []
-        kpis_para_relatorio = [
-            'receitaTotal', 'despesaOperacional', 'lucroOperacional', 
-            'custosPessoais', 'lucroLiquido', 'pontoDeEquilibrio', 
-            'percentMargemContribuicao', 'percentMargemLiquida', 'ticketMedio'
-        ]
-        
-        for key in kpis_para_relatorio:
-            if key not in kpis:
-                continue
-                
-            data = kpis[key]
-            current = data.get('current', 0)
-            target = data.get('target') # Pode ser None
-            
-            unit = "R$" if key not in ['percentMargemContribuicao', 'percentMargemLiquida', 'numVendas'] else ""
-            suffix = "%" if key in ['percentMargemContribuicao', 'percentMargemLiquida'] else ""
-            
-            # Formata o valor atual
-            current_str = f"{unit}{current:,.2f}{suffix}" if unit == "R$" else f"{current:.1f}{suffix}"
-            if key == 'numVendas': current_str = str(current)
-                
-            kpi_line = f"- {key.title()}: {current_str}"
-            
-            # Adiciona a Meta (Target) se ela existir
-            if target is not None:
-                target_str = f"{unit}{target:,.2f}{suffix}" if unit == "R$" else f"{target:.1f}{suffix}"
-                if key == 'numVendas': target_str = str(target)
-                
-                progress_str = ""
-                if target != 0:
-                    progress_percent = (current / target) * 100
-                    progress_str = f" ({progress_percent:.0f}% da meta)"
-                kpi_line += f" (Meta: {target_str}{progress_str})"
-                
-            kpi_str_list.append(kpi_line)
-        
-        kpi_context = "\n".join(kpi_str_list)
-
-        # Processa a Projeção de Caixa
-        projecao_data = analise_json.get("fluxoCaixaDiario", [])
-        projecao_str = "Não foi possível calcular a projeção."
-        if projecao_data and len(projecao_data) > 30: # Garante que temos dados de projeção
-            saldo_final_real = projecao_data[-31]['saldo']
-            saldo_final_proj = projecao_data[-1]['saldo_projetado']
-            
-            dia_negativo = "Nenhum (Projeção positiva)"
-            for dia in projecao_data:
-                if dia.get('saldo_projetado', 0) < 0:
-                    dia_negativo = f"Em {dia['data']}"
-                    break
-            
-            projecao_str = f"""
-            - Saldo Atual: R$ {saldo_final_real:,.2f}
-            - Saldo Projetado (30 dias): R$ {saldo_final_proj:,.2f}
-            - Previsão de Caixa Negativo: {dia_negativo}
-            """
-            
-        # Processa os Rankings (Convertendo de lista de listas para JSON)
-        def list_to_dict_str(lista):
-            if not lista: return "Nenhum"
-            # Converte para o formato {"nome": "Item 1", "valor": "R$ 123,45"}
-            return json.dumps([{"nome": item[0], "valor": f"R$ {item[1]:,.2f}"} for item in lista])
-
-        ranking_despesas_str = list_to_dict_str(analise_json.get("rankingDespesas", []))
-        ranking_custos_fixos_str = list_to_dict_str(analise_json.get("rankingCustosFixos", []))
-        top_clientes_str = list_to_dict_str(analise_json.get("topClientes", []))
-
-        # --- [NOVO V5.3] Adiciona o Breakdown ao Contexto ---
-        # Converte o breakdown (que já é um dict de listas) para JSON
-        breakdown_categorias_dict = analise_json.get("breakdownCategorias", {})
-        breakdown_categorias_str = json.dumps({
-            categoria: [{"nome": item[0], "valor": f"R$ {item[1]:,.2f}"} for item in lista]
-            for categoria, lista in breakdown_categorias_dict.items()
-        })
-        # --- [FIM DA MUDANÇA] ---
-
-
-        # --- 2. Criação do Contexto para a IA (Mais Robusto) ---
-        contexto_str = f"""
-        DADOS FINANCEIROS ESTRATÉGICOS DO CLIENTE:
-
-        1. KPIs Principais e Metas (OKRs):
-        {kpi_context}
-
-        2. Projeção de Fluxo de Caixa ("Bola de Cristal"):
-        {projecao_str}
-
-        3. Rankings de Custo e Receita (em formato JSON):
-        - Maiores Despesas (por Categoria): {ranking_despesas_str}
-        - Maiores Custos Fixos (por Categoria): {ranking_custos_fixos_str}
-        - Maiores Clientes/Fontes de Receita: {top_clientes_str}
-        
-        4. Detalhamento (Drill-Down) das Principais Categorias (JSON):
-        - (Mostra o Top 3 de *entidades* dentro de cada *categoria* de despesa)
-        - {breakdown_categorias_str}
-        
-        5. Transações Não Categorizadas:
-        - Quantidade: {len(analise_json.get("transacoesNaoCategorizadas", []))}
-        """
-
-        # --- 3. O Novo Prompt "Consultor Nível 7" (Inspirado no 5W2H) ---
-        prompt = f"""
-        Você é um Consultor Financeiro Sênior da LeadPym. Seu apelido é "O Estrategista".
-        Sua especialidade é transformar dados brutos em um plano de ação claro, palpável e específico para donos de PMEs.
-        Analise os dados estratégicos abaixo, que incluem KPIs, Metas (OKRs), Projeções de Caixa e o Detalhamento (Drill-Down) das categorias.
-
-        Seu relatório deve ter 3 seções em formato Markdown:
-
-        ### 1. Sumário Executivo
-        (Seja direto. Onde está o maior risco? Qual a maior oportunidade?
-        Ex: "Este mês, seu negócio (Lucro Operacional) foi lucrativo, gerando R$ 3.755. No entanto, suas retiradas pessoais de R$ 14.782 drenaram o caixa, resultando em um prejuízo líquido de R$ 11.027.")
-
-        ### 2. Análise de Metas (OKR)
-        (Compare o "Realizado" vs. "Meta" para os KPIs. Seja específico.)
-        * **Receita:** (Ex: "Você atingiu R$ 15.905, ficando 11% abaixo da sua meta de R$ 18.000.")
-        * **Custos:** (Ex: "Parabéns, seus Custos Fixos ficaram R$ 150 *abaixo* da meta.")
-
-        ### 3. Plano de Ação Palpável (Método 2W1H)
-        (Esta é a parte mais importante. Use a estrutura 'O Quê?', 'Por Quê?', 'Como?', inspirado no PDF da UFLA Jr.)
-        
-        **Instrução Crítica:** Para o 'Como?', use o `Detalhamento (Drill-Down) das Principais Categorias` para ser específico. 
-        NÃO diga "Reduza o Custo Operacional". 
-        DIGA "Foque em renegociar com a **MaxFoods Supply S.A.**, que representa 30% do seu Custo Operacional."
-        
-        **Objetivo 1: Estancar a "Sangria" da Margem de Contribuição**
-        * **O Quê? (What?):** Atacar a categoria de despesa X (o maior vilão do 'Ranking de Despesas').
-        * **Por Quê? (Why?):** Porque ela é a principal causa da sua 'percentMargemContribuicao' ser negativa (Ex: -16.8%).
-        * **Como? (How?):** (Use o 'Detalhamento (Drill-Down)' para citar as *entidades* específicas.)
-          (Ex: "1. Renegociar imediatamente com a **'MaxFoods Supply S.A.'** (R$ 4.500). 2. Buscar orçamentos alternativos para o **'Aluguel Comercial'** (R$ 5.000).")
-
-        **Objetivo 2: Controlar a Mistura Pessoal x Empresarial**
-        * **O Quê? (What?):** Definir um teto de retirada pessoal (Pró-labore).
-        * **Por Quê? (Why?):** (Use os dados do KPI.) Porque seu negócio (Lucro Operacional) gerou R$ X, mas suas retiradas pessoais (Custos Pessoais) foram R$ Y, causando o prejuízo final.
-        * **Como? (How?):** "Definir uma meta de retirada pessoal (na ConfigPage) *abaixo* do seu Lucro Operacional. Tente R$ Z para este mês."
-        
-        **Objetivo 3: Ação Imediata de Curto Prazo**
-        * **O Quê? (What?):** Reverter a Projeção de Caixa Negativa.
-        * **Por Quê? (Why?):** (Use a Projeção.) Porque nossa "Bola de Cristal" indica que seu caixa ficará negativo no dia X.
-        * **Como? (How?):** "Implementando as ações 1 e 2 acima."
-
-        ---
-        Contexto dos Dados:
-        {contexto_str}
-        ---
-
-        Por favor, gere o relatório.
-        """
-
-        model = genai.GenerativeModel('gemini-flash-latest')
-        safety_settings = [
-            {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
-            {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
-            {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
-            {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
-        ]
-        response = model.generate_content(prompt, safety_settings=safety_settings)
-        
-        return response.text 
-
-    except Exception as e:
-        print(f"--- ERRO ao chamar a API do Gemini para gerar sumário: {e} ---")
-        return f"Ocorreu um erro ao gerar a análise da IA: {e}"
+def gerar_sumario_ia(analise_json: dict) -> str:
+    """Gera recomendações condicionadas aos dados agregados disponíveis."""
+    api_key = os.environ.get("GOOGLE_API_KEY")
+    if not api_key:
+        raise RuntimeError("Serviço de IA não configurado.")
+    genai.configure(api_key=api_key)
+    dados = {
+        "indicadores_de_caixa": {
+            ("movimentoLiquido" if key == "lucroLiquido" else key): value
+            for key, value in analise_json.get("kpis", {}).items()
+            if key not in ("saldoInicial", "saldoFinal")
+        },
+        "despesas_por_categoria": analise_json.get("rankingDespesas", []),
+        "descricoes_sem_categoria": len(analise_json.get("transacoesNaoCategorizadas", [])),
+    }
+    prompt = (
+        "Você ajuda pequenas empresas a compreender seu fluxo de caixa. "
+        "Use somente os dados JSON fornecidos. Separe fatos de hipóteses, "
+        "aponte dados ausentes e recomende no máximo três ações proporcionais. "
+        "Não invente valores, datas, causas, metas ou previsões. "
+        "Entradas menos saídas não é lucro contábil; o saldo inicial não é conhecido. "
+        "Não afirme que o caixa está negativo nem apresente projeções. "
+        "Responda em português, em Markdown. Dados: "
+        + json.dumps(dados, ensure_ascii=False, default=str)
+    )
+    return genai.GenerativeModel('gemini-flash-latest').generate_content(prompt).text

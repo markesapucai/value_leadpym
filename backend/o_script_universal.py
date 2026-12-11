@@ -69,18 +69,6 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
     transacoes_df['data'] = pd.to_datetime(transacoes_df['data'], errors='coerce')
     transacoes_df = transacoes_df.dropna(subset=['data']).sort_values(by='data')
 
-    # Ajuste dinâmico de sinal matemático
-    def ajustar_sinal(row):
-        desc = str(row.get('descricao', '')).upper()
-        val = row['valor']
-        if "RECEBIDO" in desc or "RECEITA" in desc:
-            return abs(val)
-        if "ENVIADO" in desc or "PAGAMENTO" in desc or "COBRANCA" in desc:
-            return -abs(val) if val > 0 else val
-        return val
-
-    transacoes_df['valor'] = transacoes_df.apply(ajustar_sinal, axis=1)
-
     # Identificação do Mês de Referência
     meses_ptbr = {
         1: 'Janeiro', 2: 'Fevereiro', 3: 'Março', 4: 'Abril', 5: 'Maio', 6: 'Junho',
@@ -228,8 +216,7 @@ def analisar_fluxo_de_caixa(transacoes_df, saldo_inicial=0.0, user_id=None, app=
     lista_nao_categorizadas = []
     for _, row in df_pendentes_unicos.iterrows():
         sugestao = None
-        if sugerir_categoria_ia:
-            sugestao = sugerir_categoria_ia(row.get('descricao', ''), categorias_alvo)
+        # A revisão é feita pelo usuário sem enviar descrições à IA.
         
         item_dict = row.replace({np.nan: None}).to_dict()
         item_dict['suggestedCategory'] = sugestao

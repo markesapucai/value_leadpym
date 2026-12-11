@@ -12,11 +12,11 @@ function HomePage() {
         
         // Em vez de mudar um estado interno, navegamos para a rota 
         // que você configurou no App.jsx (que agora aponta para o Debug)
-        navigate('/app/dashboard'); 
+        // O resumo da importação permanece na tela para conferência. 
     };
 
     const handleError = (errorMessage) => {
-        toast.error(errorMessage || "Ocorreu um erro.");
+        if (errorMessage) toast.error(errorMessage);
     };
 
     // O handleReset não é mais necessário aqui pois a navegação limpa o estado

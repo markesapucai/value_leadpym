@@ -13,8 +13,8 @@ function ConfigPage() {
 
   // --- Estados para a Seção 2: Metas (OKRs) ---
   const [metas, setMetas] = useState({
-    receitaTotal: 0,
-    lucroOperacional: 0,
+    entradasOperacionais: 0,
+    geracaoCaixaOperacional: 0,
     custosFixos: 0,
     custosVariaveis: 0
   });
@@ -25,7 +25,7 @@ function ConfigPage() {
   
   // --- [NOVO V5.5] Estados para a Seção 3: Orçamento ---
   const [orcamento, setOrcamento] = useState({
-    receitaTotal: 0,
+    entradasOperacionais: 0,
     custosFixos: 0,
     custosVariaveis: 0,
     custosPessoais: 0
@@ -71,8 +71,8 @@ function ConfigPage() {
         });
         if (!metasResponse.ok) throw new Error('Falha ao buscar metas salvas.');
         const metasData = await metasResponse.json();
-        setMetas(prevMetas => ({
-          ...prevMetas, 
+        setMetas(() => ({
+          entradasOperacionais: 0, geracaoCaixaOperacional: 0, custosFixos: 0, custosVariaveis: 0, 
           ...metasData  
         }));
       } catch (err) {
@@ -92,8 +92,8 @@ function ConfigPage() {
         if (!orcamentoResponse.ok) throw new Error('Falha ao buscar orçamento salvo.');
         const orcamentoData = await orcamentoResponse.json();
         // Preenche o estado 'orcamento' com os dados do backend
-        setOrcamento(prevOrcamento => ({
-          ...prevOrcamento, 
+        setOrcamento(() => ({
+          entradasOperacionais: 0, custosFixos: 0, custosVariaveis: 0, custosPessoais: 0, 
           ...orcamentoData  
         }));
       } catch (err) {
@@ -166,8 +166,8 @@ function ConfigPage() {
     setErrorMetas(null);
     setSuccessMetas('');
     const metasParaSalvar = {
-      receitaTotal: parseFloat(metas.receitaTotal) || 0,
-      lucroOperacional: parseFloat(metas.lucroOperacional) || 0,
+      entradasOperacionais: parseFloat(metas.entradasOperacionais) || 0,
+      geracaoCaixaOperacional: parseFloat(metas.geracaoCaixaOperacional) || 0,
       custosFixos: parseFloat(metas.custosFixos) || 0,
       custosVariaveis: parseFloat(metas.custosVariaveis) || 0,
     };
@@ -208,7 +208,7 @@ function ConfigPage() {
 
     // Prepara os dados para enviar (garante que são números)
     const orcamentoParaSalvar = {
-      receitaTotal: parseFloat(orcamento.receitaTotal) || 0,
+      entradasOperacionais: parseFloat(orcamento.entradasOperacionais) || 0,
       custosFixos: parseFloat(orcamento.custosFixos) || 0,
       custosVariaveis: parseFloat(orcamento.custosVariaveis) || 0,
       custosPessoais: parseFloat(orcamento.custosPessoais) || 0,
@@ -279,8 +279,8 @@ function ConfigPage() {
         <div style={{...infoBoxStyle, backgroundColor: 'rgba(59, 130, 246, 0.1)', borderLeftColor: '#3B82F6'}}>
           <h4 style={{marginTop: 0}}>Passo Fundamental</h4>
           <p>
-            Defina a "natureza" de cada categoria. Isso é essencial para que o sistema
-            calcule seu <strong>Ponto de Equilíbrio</strong> e <strong>Lucro Operacional</strong>.
+            Esta configuração pertence a uma versão anterior e ainda não altera os indicadores do painel atual. Antes, ela permitia
+            definir tipos de categoria para outros indicadores.
           </p>
           <ul>
             <li><strong>Receita:</strong> Qualquer entrada de dinheiro (ex: "Vendas").</li>
@@ -357,20 +357,20 @@ function ConfigPage() {
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div>
-            <label htmlFor="meta-receitaTotal" style={{display: 'block', marginBottom: '0.5rem'}}>Meta de Receita Total (R$)</label>
+            <label htmlFor="meta-entradasOperacionais" style={{display: 'block', marginBottom: '0.5rem'}}>Meta de Entradas Operacionais (R$)</label>
             <input 
-              id="meta-receitaTotal" type="number" placeholder="Ex: 30000"
-              value={metas.receitaTotal || ''}
-              onChange={(e) => handleMetaChange('receitaTotal', e.target.value)}
+              id="meta-entradasOperacionais" type="number" placeholder="Ex: 30000"
+              value={metas.entradasOperacionais || ''}
+              onChange={(e) => handleMetaChange('entradasOperacionais', e.target.value)}
               style={darkInputStyleMetas} 
             />
           </div>
           <div>
-            <label htmlFor="meta-lucroOperacional" style={{display: 'block', marginBottom: '0.5rem'}}>Meta de Lucro Operacional (R$)</label>
+            <label htmlFor="meta-geracaoCaixaOperacional" style={{display: 'block', marginBottom: '0.5rem'}}>Meta de Geração de Caixa Operacional (R$)</label>
             <input 
-              id="meta-lucroOperacional" type="number" placeholder="Ex: 5000"
-              value={metas.lucroOperacional || ''}
-              onChange={(e) => handleMetaChange('lucroOperacional', e.target.value)}
+              id="meta-geracaoCaixaOperacional" type="number" placeholder="Ex: 5000"
+              value={metas.geracaoCaixaOperacional || ''}
+              onChange={(e) => handleMetaChange('geracaoCaixaOperacional', e.target.value)}
               style={darkInputStyleMetas} 
             />
           </div>
@@ -423,13 +423,13 @@ function ConfigPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           
           <div>
-            <label htmlFor="orc-receitaTotal" style={{display: 'block', marginBottom: '0.5rem'}}>Orçamento de Receita Total (R$)</label>
+            <label htmlFor="orc-entradasOperacionais" style={{display: 'block', marginBottom: '0.5rem'}}>Orçamento de Entradas Operacionais (R$)</label>
             <input 
-              id="orc-receitaTotal"
+              id="orc-entradasOperacionais"
               type="number"
               placeholder="Ex: 30000"
-              value={orcamento.receitaTotal || ''}
-              onChange={(e) => handleOrcamentoChange('receitaTotal', e.target.value)}
+              value={orcamento.entradasOperacionais || ''}
+              onChange={(e) => handleOrcamentoChange('entradasOperacionais', e.target.value)}
               style={darkInputStyleMetas}
             />
           </div>

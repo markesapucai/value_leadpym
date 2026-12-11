@@ -76,7 +76,10 @@ class BankParser:
                 df_raw = pd.read_excel(filepath, dtype=str)
             else:
                 # Tenta ler CSV com detecção automática de separador
-                df_raw = pd.read_csv(filepath, dtype=str, sep=None, engine='python', encoding='latin1')
+                try:
+                    df_raw = pd.read_csv(filepath, dtype=str, sep=None, engine='python', encoding='utf-8-sig')
+                except UnicodeDecodeError:
+                    df_raw = pd.read_csv(filepath, dtype=str, sep=None, engine='python', encoding='latin1')
         except Exception as e:
             return None, [f"Erro ao ler arquivo: {str(e)}"]
 
@@ -86,12 +89,18 @@ class BankParser:
         if 'date' not in mapping or 'description' not in mapping:
             return None, ["Não foi possível encontrar as colunas de Data ou Descrição."]
 
+        if not (('amount_debt' in mapping and 'amount_credit' in mapping) or 'amount_single' in mapping):
+            return None, ["Não foi possível encontrar uma coluna de valor ou as colunas de débito e crédito."]
+
         parsed_data = []
+        descartadas = 0
         for _, row in df_raw.iterrows():
             try:
                 # 1. Extração de Data
                 dt = pd.to_datetime(row[mapping['date']], dayfirst=True, errors='coerce')
-                if pd.isna(dt): continue
+                if pd.isna(dt):
+                    descartadas += 1
+                    continue
 
                 # 2. Extração de Valor e Tipo
                 val = np.nan
@@ -113,7 +122,9 @@ class BankParser:
                         elif any(x in t_ind for x in ['entr', 'cre', 'receb']):
                             val = abs(val)
 
-                if pd.isna(val) or val == 0: continue
+                if pd.isna(val) or val == 0 or not np.isfinite(val):
+                    descartadas += 1
+                    continue
 
                 parsed_data.append({
                     'date': dt,
@@ -121,14 +132,15 @@ class BankParser:
                     'amount': val,
                     'type': 'expense' if val < 0 else 'income'
                 })
-            except:
+            except (ValueError, TypeError, KeyError):
+                descartadas += 1
                 continue
 
         if not parsed_data:
-            return None, ["Nenhuma transação válida encontrada no arquivo."]
+            return None, [f"Nenhuma transação válida encontrada; {descartadas} linhas descartadas."]
 
         df_final = pd.DataFrame(parsed_data)
-        return df_final, [f"Sucesso: {len(df_final)} transações importadas."]
+        return df_final, [f"{len(df_raw)} linhas lidas; {len(df_final)} válidas; {descartadas} descartadas por data ou valor inválido/zero."]
 
 # --- INTERFACE PÚBLICA (MANTIDA) ---
 def parse_universal_extrato(caminho_arquivo, mapeamento_manual=None):

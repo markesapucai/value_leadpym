@@ -191,7 +191,7 @@ function Register({ onRegisterSuccess, onError }) {
         </button>
       </form>
         <p style={{ marginTop: '2rem', fontSize: '0.9em' }}>
-        Já tem uma conta? <Link to="/">Faça login</Link>
+        Já tem uma conta? <Link to="/login">Faça login</Link>
       </p>
     </div>
   );

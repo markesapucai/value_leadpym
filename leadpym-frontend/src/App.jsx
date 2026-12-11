@@ -18,10 +18,22 @@ import ConfigPage from './pages/ConfigPage';   // A página de Configuração
 import DREPage from './pages/DREPage';
 import DossiePage from './pages/DossiePage';
 
+import CashDashboard from './pages/CashDashboard';
 import DebugDashboard from './components/DebugDashboard'; // Ajuste o caminho conforme sua pasta
 
+function validToken() {
+    const token = localStorage.getItem('authToken');
+    if (!token) return false;
+    try {
+        const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        const { exp } = JSON.parse(atob(payload));
+        return typeof exp === 'number' && exp * 1000 > Date.now();
+    } catch {
+        return false;
+    }
+}
 function App() {
-    const [isAuthenticated, setIsAuthenticated] = useState(!!localStorage.getItem('authToken'));
+    const [isAuthenticated, setIsAuthenticated] = useState(validToken);
     const navigate = useNavigate();
 
     // --- LÓGICA DE AUTENTICAÇÃO (Movida do AuthWrapper) ---
@@ -48,12 +60,22 @@ function App() {
         toast.error(errorMessage || "Ocorreu um erro.");
     };
 
-    // Efeito para sincronizar abas (Opcional, mas bom)
     useEffect(() => {
-        const checkAuth = () => setIsAuthenticated(!!localStorage.getItem('authToken'));
+        const checkAuth = () => {
+            const valid = validToken();
+            if (!valid) localStorage.removeItem('authToken');
+            setIsAuthenticated(valid);
+        };
+        checkAuth();
+        const interval = window.setInterval(checkAuth, 10000);
         window.addEventListener('storage', checkAuth);
-        return () => window.removeEventListener('storage', checkAuth);
-    }, []);
+        window.addEventListener('focus', checkAuth);
+        return () => {
+            window.clearInterval(interval);
+            window.removeEventListener('storage', checkAuth);
+            window.removeEventListener('focus', checkAuth);
+        };
+    }, [isAuthenticated]);
 
     const location = useLocation();
     // Detecta se estamos na raiz (Landing Page)
@@ -87,7 +109,7 @@ function App() {
                     {/* --- Rotas Protegidas (O "Ninho") --- */}
                     <Route path="/app" element={<ProtectedLayout isAuthenticated={isAuthenticated} />}>
                         <Route index element={<HomePage />} /> 
-                        <Route path="dashboard" element={<DebugDashboard />} /> 
+                        <Route path="dashboard" element={<CashDashboard />} /> 
                         <Route path="configuracoes" element={<ConfigPage />} />
                         <Route path="dre" element={<DREPage />} />
                         <Route path="dossie" element={<DossiePage />} />
@@ -103,3 +125,5 @@ function App() {
 }
 
 export default App;
+
+

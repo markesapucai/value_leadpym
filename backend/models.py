@@ -113,3 +113,32 @@ class Orcamento(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     user = db.relationship('User', back_populates='orcamentos')
     __table_args__ = (db.UniqueConstraint('user_id', 'item_name', 'period', name='_user_budget_item_uc'),)
+
+class BankAccount(db.Model):
+    """Conta informada pelo usuário; não pressupõe integração bancária."""
+    __tablename__ = 'bank_accounts'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    name = db.Column(db.String(120), nullable=False)
+    __table_args__ = (db.UniqueConstraint('user_id', 'name', name='uq_bank_account_user_name'),)
+
+
+class BankStatement(db.Model):
+    """Origem de um arquivo importado e saldo declarado antes dos lançamentos."""
+    __tablename__ = 'bank_statements'
+    id = db.Column(db.Integer, primary_key=True)
+    account_id = db.Column(db.Integer, db.ForeignKey('bank_accounts.id'), nullable=False, index=True)
+    file_digest = db.Column(db.String(64), nullable=False)
+    file_name = db.Column(db.String(255), nullable=False)
+    opening_date = db.Column(db.Date, nullable=True)
+    opening_balance = db.Column(db.Numeric(18, 2), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.datetime.utcnow, nullable=False)
+    __table_args__ = (db.UniqueConstraint('account_id', 'file_digest', name='uq_statement_account_digest'),)
+
+
+class StatementTransaction(db.Model):
+    """Vínculo aditivo para não alterar nem atribuir conta a transações antigas."""
+    __tablename__ = 'statement_transactions'
+    id = db.Column(db.Integer, primary_key=True)
+    statement_id = db.Column(db.Integer, db.ForeignKey('bank_statements.id'), nullable=False, index=True)
+    transaction_id = db.Column(db.Integer, db.ForeignKey('transactions.id'), nullable=False, unique=True)
